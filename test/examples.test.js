@@ -10,7 +10,7 @@ import { SYSTEM } from '../worker/chat.js';
 for (const [file, text] of Object.entries(EXAMPLES)) test(`${file} matches the generator`, () => assert.equal(readFileSync(new URL('../contracts/' + file, import.meta.url), 'utf8'), render(text)));
 
 test('every example sentence the AI is shown is one the checker accepts', () => {
-  const shown = [...SYSTEM.matchAll(/"((?:Ben|I|Split|The client) [^"]+\.)"/g)].map(m => m[1]);
+  const shown = [...SYSTEM.matchAll(/"((?:Ben|I|Mike|Split|The client) [^"]+\.)"/g)].map(m => m[1]);
   assert.ok(shown.length >= 6);
   for (const s of shown) { const r = parse(s), errors = r.issues.filter(i => i.level === 'error'); assert.deepEqual(errors, [], s); }
 });
