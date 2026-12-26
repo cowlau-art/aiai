@@ -1,8 +1,10 @@
 # aiAI
 
-Describe a deal in plain English. Get a readable Solidity contract, and play the deal through before any money moves.
+Describe a deal in plain English. Get a readable Solidity contract, and play the deal through before any money moves. Free, with no sign-up and no fees.
 
-**[Try it](https://jameskaholau.com/aiai/)**
+**[Play the demo or write your own deal](https://jameskaholau.com/aiai/)**
+
+The demo has four short levels: get stiffed as a freelancer, split a band's earnings, try to rob the contract, and lose a co-founder. Every payment and refusal in it comes from the same rules engine as the contracts.
 
 ```
 Pay Ana $500 when the wireframes are approved, then $1,500 when the site is live.
@@ -77,6 +79,14 @@ No runtime dependencies. The dev dependencies are only for the tests.
 - **Block time** can be nudged by a few seconds, which matters only for very short deals.
 - **Tokens that take a fee on transfer or change balances on their own aren't supported.** Dollar tokens can also freeze an address, and this can't prevent that.
 - **English only**, and a narrow English at that.
+
+## Run the site locally
+
+```
+npm start
+```
+
+Plain HTML, CSS and JavaScript, with no build step. `game.js` is the demo, `app.js` is the editor and `src/` is the engine.
 
 ## License
 

@@ -80,3 +80,29 @@ $('out').onclick = e => {
 $('copy').onclick = async e => { try { await navigator.clipboard.writeText(R.code); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select the text to copy'; } setTimeout(() => e.target.textContent = 'Copy', 1600); };
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([R.code])); a.download = /^contract (\w+)/m.exec(R.code)[1] + '.sol'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 $('deal').value = EXAMPLES[0][1]; read();
+
+// ---- what you keep
+const FEES = { fiverr: ['Fiverr', j => j * .2], upwork: ['Upwork', j => j * .15], escrow: ['Escrow.com', j => Math.max(50, j * .026)] };
+const whole = n => '$' + Math.round(n).toLocaleString('en-US');
+function calc() {
+  const job = Number($('c1').value), n = Number($('c2').value), [name, fee] = FEES[document.querySelector('[name=f]:checked').value], year = fee(job) * n * 12, made = job * n * 12;
+  $('o1').textContent = whole(job); $('o2').textContent = n; $('keep').textContent = whole(year);
+  $('cmp').innerHTML = `<div>${name} takes ${whole(year)} of your ${whole(made)}<span style="--w:${year / made * 100}%"></span></div><div>aiAI takes $0<span style="--w:0%"></span></div>`;
+}
+['c1', 'c2'].forEach(i => $(i).oninput = calc); document.querySelectorAll('[name=f]').forEach(r => r.onchange = calc); calc();
+
+// ---- who it's for
+const USES = [
+  ['Freelancers and contractors', 'The client’s money is in before you start, and each approved step pays you the same minute. You can say yes to people you’ve never met.', 0, '#ffe552'],
+  ['Bands and creators', 'Every sale splits itself the moment it lands. You spend the time making the next thing instead of doing the sums.', 2, '#bdebd6'],
+  ['Coaches and consultants', 'The whole retainer is locked in up front, and you collect your share every month. No invoices and no gaps between them.', 4, '#a9dcff'],
+  ['People who sell things', 'The buyer’s money is locked before you hand over the keys, so you can take the best offer and not only the safest one.', 1, '#ffc08f'],
+  ['Co-founders', 'Shares are earned by staying. If someone leaves in month eight, what they didn’t earn comes back to the company.', 3, '#d9c8ff'],
+  ['The one who’s paying', 'If the work never shows up, you take your money back on the date you set. That’s easier to agree to than a deposit.', 0, '#e8eef6'],
+];
+$('uses').innerHTML = USES.map(([t, d, e, b]) => `<article style="--b:${b}"><h3>${t}</h3><p>${d}</p><button data-use="${e}">Try this deal</button></article>`).join('');
+$('uses').onclick = e => { const b = e.target.closest('[data-use]'); if (b) { $('deal').value = EXAMPLES[b.dataset.use][1]; read(); $('write').scrollIntoView(); } };
+
+// ---- install as an app, where the browser offers it
+let ask; addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; $('install').hidden = false; });
+$('install').onclick = () => { ask?.prompt(); $('install').hidden = true; };
