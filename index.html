@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>aiAI: Plain English to Smart Contract, With a Simulator</title>
+<meta name="description" content="Type a deal the way you’d say it. Get a readable Solidity contract, and play the deal through before any money moves. Free and open source.">
+<link rel="canonical" href="https://jameskaholau.com/aiai/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d2440'/%3E%3Crect x='7' y='9' width='18' height='6' rx='1' fill='%23ffe552'/%3E%3Crect x='7' y='18' width='11' height='5' rx='1' fill='%23bdebd6'/%3E%3C/svg%3E">
+<meta property="og:title" content="aiAI: plain English to smart contract"><meta property="og:description" content="Type a deal the way you’d say it. Get a readable contract, and play it through before any money moves.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://jameskaholau.com/aiai/"><meta property="og:image" content="https://jameskaholau.com/shots/aiai-1.webp"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d2440">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Darker+Grotesque:wght@900&family=IBM+Plex+Mono:wght@400;600&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="in"><b class="logo">aiAI</b><p>Type a deal. Get a contract.</p><nav><a href="https://github.com/cowlau-art/aiai">Code on GitHub</a><a href="https://jameskaholau.com/projects/aiai/">The startup story</a></nav></div></header>
+<main>
+<section class="type"><div class="in">
+  <label for="deal"><h1>What’s the deal?</h1></label>
+  <div class="ed"><div id="ink" aria-hidden="true"></div><textarea id="deal" rows="3" maxlength="1200" spellcheck="false" autocomplete="off" aria-describedby="notes"></textarea></div>
+  <div class="ex" id="ex" role="group" aria-label="Example deals"></div>
+  <div id="notes" aria-live="polite"></div>
+</div></section>
+<div id="out">
+<section class="play"><div class="in">
+  <div class="hd"><h2>Play it through</h2><p>Pretend money, pretend time. The real contract follows the same rules.</p></div>
+  <div class="board"><div id="who"></div><div class="side"><div id="clock"></div><ol id="log" aria-live="polite"></ol></div></div>
+</div></section>
+<section class="code"><div class="in">
+  <div class="hd"><h2>The contract</h2><div class="btns"><button id="copy">Copy</button><button id="save">Download .sol</button><a id="remix" target="_blank" rel="noopener">Open in Remix ↗</a></div></div>
+  <p class="warn">Not audited. Try it on a test network, and have someone qualified review it before it holds real money. This is a piece of software, not legal advice.</p>
+  <pre tabindex="0" aria-label="Solidity source"><code id="sol"></code></pre>
+</div></section>
+</div>
+<section class="how"><div class="in">
+  <h2>How it reads you</h2>
+  <div class="cols">
+    <p><b>It doesn’t guess.</b> Every word has to mean something to it. If one doesn’t, it stops and shows you the word. There’s no language model inside, so the same sentence always gives the same contract.</p>
+    <p><b>It asks what you forgot.</b> Most bad deals leave out what happens when things go wrong. Leave off the refund date and it won’t write the contract until you add one.</p>
+    <p><b>It checks itself.</b> The simulator and the compiled contract are run side by side on thousands of random moves. Both have to agree on every payment and every refusal.</p>
+  </div>
+  <h3>What it can write</h3>
+  <ul><li>Payments held until someone approves the work, in up to 20 steps</li><li>Payments on a schedule</li><li>Vesting, with or without a cliff</li><li>Automatic splits between up to 20 people</li></ul>
+  <h3>What it can’t do</h3>
+  <ul><li>Settle an argument. If the approver refuses to approve, the money goes back on the refund date.</li><li>See the real world. A contract can’t tell if a design is good. A person has to say so.</li><li>Undo. Once money is released, it’s gone.</li></ul>
+</div></section>
+</main>
+<footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. MIT license. Nothing you type leaves this page.</p></div></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "aiai",
+  "version": "1.0.0",
+  "description": "Describe a deal in plain English and get a readable smart contract, plus a simulator to play it through first.",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": { "aiai": "src/cli.js" },
+  "scripts": { "test": "node --test", "start": "npx --yes serve ." },
+  "keywords": ["smart-contracts", "solidity", "no-code", "escrow", "vesting", "natural-language", "simulator"],
+  "author": "James Ka Ho Lau (https://jameskaholau.com)",
+  "license": "MIT",
+  "repository": "github:cowlau-art/aiai",
+  "homepage": "https://jameskaholau.com/aiai/",
+  "engines": { "node": ">=20" },
+  "devDependencies": { "@ethereumjs/vm": "^8.1.1", "@ethereumjs/util": "^9.1.0", "@ethereumjs/common": "^4.4.0", "ethers": "^6.13.4", "solc": "0.8.28" }
+}
