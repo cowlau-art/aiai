@@ -1,3 +1,4 @@
+import { invented } from './src/guard.js';
 import { applyFix, build, sayDuration, sayMoney, seconds, simulate } from './src/index.js';
 
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -9,6 +10,7 @@ const EXAMPLES = [
   ['A monthly retainer', 'Pay Ana $2,000 every month for 6 months. I can cancel anytime.'],
   ['Something missing', 'Pay Ana $500 when the design is approved.'],
 ];
+const PROMPTS = ['a client is paying me 2k for a website, half when the design is approved and half when it’s live', 'my band of 3 wants every sale split evenly', 'what is a smart contract?'];
 const WHY = { 'only payer': 'only the payer can do that', 'only payee': 'only the person being paid can do that', 'only approver': 'only the approver can do that', 'not funded': 'nobody has put the money in yet', 'already funded': 'the money is already in', 'already released': 'that step is already paid', 'too late': 'the refund date has passed', 'too early': 'it isn’t the refund date yet', 'already refunded': 'the refund already went out', 'nothing left': 'there’s nothing left to return', 'nothing due': 'nothing is due yet', 'already cancelled': 'it’s already cancelled' };
 const up = s => s[0].toUpperCase() + s.slice(1), low = s => s === 'You' ? 'you' : s;
 let R, sim, log = [];
@@ -80,6 +82,42 @@ $('out').onclick = e => {
 $('copy').onclick = async e => { try { await navigator.clipboard.writeText(R.code); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select the text to copy'; } setTimeout(() => e.target.textContent = 'Copy', 1600); };
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([R.code])); a.download = /^contract (\w+)/m.exec(R.code)[1] + '.sol'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 $('deal').value = EXAMPLES[0][1]; read();
+
+// ---- the chat. The AI proposes a sentence, build() decides if it's a deal.
+const said = []; let asked = '', busy = false;
+const bubble = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; $('talk').append(d); $('talk').scrollTop = 1e9; return d; };
+const chips = list => `<div class="fx">${list.map(([t, k, v]) => `<button type="button" data-${k}="${esc(v)}">${esc(t)}</button>`).join('')}</div>`;
+function present(deal, lead) { // show what the checker made of a sentence
+  $('deal').value = deal; read(); const r = R, q = r.issues.find(i => i.level === 'question'), bad = r.issues.filter(i => i.level === 'error');
+  const made = invented(deal, said.join(' ')), notes = [...(made.length ? [`I worked out ${made.map(n => n.toLocaleString('en-US')).join(' and ')} myself. Check it’s what you meant.`] : []), ...r.issues.filter(i => i.level === 'assumed').map(i => i.text)];
+  asked = '';
+  if (r.ok) bubble('ai ok', `${lead ? esc(lead) : 'Your smart contract is written.'}<q>${esc(r.readback)}</q>${notes.map(n => `<small>${esc(n)}</small>`).join('')}${chips([['Play it through', 'go', '.play'], ['See the code', 'go', '.code']])}`);
+  else if (bad.length) bubble('ai er', `The checker won’t accept that yet: ${esc(bad[0].text)} Try saying it another way.`);
+  else if (q) { asked = q.text; bubble('ai', `${lead ? esc(lead) + ' ' : ''}<b>${esc(q.text)}</b>${chips(q.fixes.map(f => [f.label, 'fix2', f.append]))}`); }
+}
+async function send(text) {
+  text = text.trim(); if (!text || busy) return; busy = true; $('ask').querySelector('button').disabled = true;
+  bubble('me', esc(text)); said.push(text); $('msg').value = ''; grow();
+  const exact = build(text); // already an exact deal: no AI needed
+  if (exact.deal && !exact.issues.some(i => i.level === 'error')) present(text);
+  else {
+    const wait = bubble('ai dots', '<i></i><i></i><i></i>'); let a;
+    try { const r = await fetch('/api/aiai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: text, deal: chatting ? $('deal').value : '', asked }) }); a = await r.json(); if (!r.ok && !a.error) a = { error: 'Something went wrong.' }; } catch { a = { error: 'I can’t reach the AI right now.' }; }
+    wait.remove();
+    if (a.error) bubble('ai er', `${esc(a.error)} You can still write an exact deal, like “Pay Ana $500 when the design is approved. Refund me after 30 days.”`);
+    else if (a.deal) { chatting = true; present(a.deal, a.reply); }
+    else bubble('ai', esc(a.reply));
+  }
+  if (exact.deal) chatting = true;
+  busy = false; $('ask').querySelector('button').disabled = false;
+}
+let chatting = false; const grow = () => { const m = $('msg'); m.style.height = 'auto'; m.style.height = m.scrollHeight + 4 + 'px'; };
+$('msg').oninput = grow; $('msg').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('msg').value); } };
+$('ask').onsubmit = e => { e.preventDefault(); send($('msg').value); };
+$('talk').onclick = e => { const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+  if (D.say) send(D.say); else if (D.go) document.querySelector(D.go).scrollIntoView();
+  else if (D.fix2) { bubble('me', esc(b.textContent)); said.push(b.textContent); present(applyFix($('deal').value, { append: D.fix2 })); } };
+bubble('ai', `Hi, I’m aiAI. Tell me who’s paying whom, how much, and what has to happen first. I’ll write the smart contract.${chips(PROMPTS.map(p => [p, 'say', p]))}`);
 
 // ---- what you keep
 const FEES = { fiverr: ['Fiverr', j => j * .2], upwork: ['Upwork', j => j * .15], escrow: ['Escrow.com', j => Math.max(50, j * .026)] };

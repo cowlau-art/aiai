@@ -1,8 +1,8 @@
 # aiAI
 
-Describe a deal in plain English. Get a readable Solidity contract, and play the deal through before any money moves. Free, with no sign-up and no fees.
+An AI chatbot that writes smart contracts. Tell it your deal in everyday words, get a readable Solidity contract, and play it through before any money moves. Free, with no sign-up and no fees.
 
-**[Play the demo or write your own deal](https://jameskaholau.com/aiai/)**
+**[Chat with it or play the demo](https://jameskaholau.com/aiai/)**
 
 The demo has four short levels: get stiffed as a freelancer, split a band's earnings, try to rob the contract, and lose a co-founder. Every payment and refusal in it comes from the same rules engine as the contracts.
 
@@ -11,7 +11,7 @@ Pay Ana $500 when the wireframes are approved, then $1,500 when the site is live
 Refund whatever is left after 90 days.
 ```
 
-aiAI was a startup I co-founded in Berkeley and ran from 2019 to 2023: a no-code way to turn business terms into smart contracts. This repo is a new, open-source version of that idea, written from scratch in December 2026. It contains none of the company's original code.
+aiAI was a startup I co-founded in Berkeley and ran from 2019 to 2023: an AI chatbot that wrote smart contracts and their code from a text prompt, for people who don't code. This repo is a new, open-source version of that idea, written from scratch in December 2026. It contains none of the company's original code.
 
 > **Not audited.** Use a test network, and have the contract reviewed before it holds real money. This isn't legal advice.
 
@@ -29,12 +29,16 @@ Each one works in ETH or in a 6-decimal dollar token such as USDC.
 ## How it works
 
 ```
+chat ─> worker/chat.js (AI) ─> one exact sentence
+
 sentence ─> parse.js ─> deal (plain JSON) ─┬─> restate.js   the deal in plain English again
                                            ├─> simulate.js  play it through in the browser
                                            └─> solidity.js  one readable contract
 ```
 
-**It refuses instead of guessing.** The parser is a small grammar, not a language model. Every word must be used by a rule or be harmless filler. "Never pay Ana $500 when it's done" isn't quietly read as "pay Ana". It stops and points at *Never*. The same sentence always gives the same contract.
+**The AI listens, the checker decides.** A language model (Gemma on Cloudflare Workers AI, with Llama as a backup) turns everyday words into one sentence in an exact form. That is all it does. It never writes Solidity, and nothing it says becomes a contract unless the parser accepts the sentence. If the AI adds a number you never said, the app tells you to check it. If the AI is unavailable, exact sentences still work.
+
+**The checker refuses instead of guessing.** It's a small grammar, not a language model. Every word must be used by a rule or be harmless filler. "Never pay Ana $500 when it's done" isn't quietly read as "pay Ana". It stops and points at *Never*. The same sentence always gives the same contract.
 
 **It asks about missing terms.** Leave off the refund date and it explains that the money could be stuck forever, then waits for an answer. When it assumes something, like who approves, it says so.
 
@@ -52,6 +56,24 @@ npm test
 - **Refusals.** Negations, second payees, exceptions, mixed currencies and time limits hidden in conditions must all be rejected.
 - **Hostile cases.** Text that tries to break out of a comment or string, a payee contract that calls back in while being paid, tokens that return nothing and tokens that return false.
 - **Do the tests catch bugs?** I planted eight bugs in the generated Solidity, one at a time. The first run caught seven and missed a cliff that was one second off, so there is now a test for that exact second.
+
+## What's in here
+
+| Folder | Language | What it is |
+|---|---|---|
+| `src/` | JavaScript | The checker, the simulator and the generator that writes the Solidity |
+| `contracts/` | Solidity | Five contracts it wrote, ready to read. A test fails if they stop matching the generator. |
+| `worker/` | JavaScript | The chatbot endpoint |
+| `evals/` | Python | Grades the chatbot on everyday requests, through the same checker the app uses |
+| `test/` | JavaScript, Solidity | The tests above, and the misbehaving tokens they use |
+
+## Grading the chatbot
+
+```
+python3 evals/run.py
+```
+
+Fourteen requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
 
 ## Command line
 
@@ -86,7 +108,7 @@ No runtime dependencies. The dev dependencies are only for the tests.
 npm start
 ```
 
-Plain HTML, CSS and JavaScript, with no build step. `game.js` is the demo, `app.js` is the editor and `src/` is the engine.
+Plain HTML, CSS and JavaScript, with no build step. The chatbot needs `worker/chat.js` served at `/api/aiai` on Cloudflare Workers with an `AI` binding. Without it, the page still accepts exact sentences.
 
 ## License
 

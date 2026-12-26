@@ -3,6 +3,7 @@
 // refusal and its reason, and every balance.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import solc from 'solc';
 import { VM } from '@ethereumjs/vm';
 import { Common, Hardfork } from '@ethereumjs/common';
@@ -11,25 +12,7 @@ import { Interface, AbiCoder } from 'ethers';
 import { build, seconds, simulate, solidity } from '../src/index.js';
 import { randomDeal, rng } from './random.js';
 
-const TOKENS = `// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
-contract Token { mapping(address => uint256) public balanceOf; mapping(address => mapping(address => uint256)) public allowance;
-  function mint(address a, uint256 x) external { balanceOf[a] += x; }
-  function approve(address s, uint256 x) external returns (bool) { allowance[msg.sender][s] = x; return true; }
-  function _move(address f, address t, uint256 x) internal { require(balanceOf[f] >= x, "balance"); balanceOf[f] -= x; balanceOf[t] += x; }
-  function transfer(address t, uint256 x) external virtual returns (bool) { _move(msg.sender, t, x); return true; }
-  function transferFrom(address f, address t, uint256 x) external virtual returns (bool) { require(allowance[f][msg.sender] >= x, "allowance"); allowance[f][msg.sender] -= x; _move(f, t, x); return true; } }
-contract Quiet { mapping(address => uint256) public balanceOf; mapping(address => mapping(address => uint256)) public allowance;
-  function mint(address a, uint256 x) external { balanceOf[a] += x; }
-  function approve(address s, uint256 x) external { allowance[msg.sender][s] = x; }
-  function _move(address f, address t, uint256 x) internal { require(balanceOf[f] >= x, "balance"); balanceOf[f] -= x; balanceOf[t] += x; }
-  function transfer(address t, uint256 x) external { _move(msg.sender, t, x); }
-  function transferFrom(address f, address t, uint256 x) external { require(allowance[f][msg.sender] >= x, "allowance"); allowance[f][msg.sender] -= x; _move(f, t, x); } }
-contract Liar is Token { function transfer(address, uint256) external pure override returns (bool) { return false; } }
-contract Thief { address target; bytes data; uint256 public tries;
-  function aim(address t, bytes calldata d) external { target = t; data = d; }
-  function go() external { (bool ok, bytes memory r) = target.call(data); if (!ok) assembly { revert(add(r, 32), mload(r)) } }
-  receive() external payable { tries++; (bool ok, ) = target.call(data); ok; } }`;
+const TOKENS = readFileSync(new URL('./contracts/Tokens.sol', import.meta.url), 'utf8');
 
 function compile(source) {
   const out = JSON.parse(solc.compile(JSON.stringify({ language: 'Solidity', sources: { 'a.sol': { content: source } }, settings: { evmVersion: 'paris', optimizer: { enabled: true, runs: 200 }, outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } } } })));

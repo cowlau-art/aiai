@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>aiAI: The Free App That Holds the Money Until the Work Is Done</title>
-<meta name="description" content="Write a deal in plain English. A smart contract holds the money and pays it out by your rules. Play the demo free, with no sign-up and no fees.">
+<title>aiAI: Chat With an AI That Writes Smart Contracts, Free</title>
+<meta name="description" content="Tell the AI your deal in everyday words and it writes the smart contract. No coding, no sign-up, no fees. Try the playable demo.">
 <link rel="canonical" href="https://jameskaholau.com/aiai/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d2440'/%3E%3Crect x='7' y='9' width='18' height='6' rx='1' fill='%23ffe552'/%3E%3Crect x='7' y='18' width='11' height='5' rx='1' fill='%23bdebd6'/%3E%3C/svg%3E">
-<meta property="og:title" content="aiAI: get paid when the work is done"><meta property="og:description" content="A free app that turns plain English into a contract that holds the money and pays it out by your rules. Play the demo.">
+<meta property="og:title" content="aiAI: get paid when the work is done"><meta property="og:description" content="Tell the AI your deal in everyday words and it writes the smart contract. Free, no coding.">
 <meta property="og:type" content="website"><meta property="og:url" content="https://jameskaholau.com/aiai/"><meta property="og:image" content="https://jameskaholau.com/shots/aiai-1.webp"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d2440">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,11 +16,11 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><div class="in"><b class="logo">aiAI</b><span class="free">Free app</span><nav><a href="#game">Play</a><a href="#write">Write a deal</a><a href="#why">What you keep</a><a href="https://github.com/cowlau-art/aiai">Code</a></nav></div></header>
+<header><div class="in"><b class="logo">aiAI</b><span class="free">Free app</span><nav><a href="#game">Play</a><a href="#write">Chat</a><a href="#why">What you keep</a><a href="https://github.com/cowlau-art/aiai">Code</a></nav></div></header>
 <main>
 <section class="hero"><div class="in">
-  <div><h1>Get paid when the work is done.</h1><p>Say the deal in plain English. aiAI turns it into a <b>smart contract</b>: an agreement that holds the money and pays it out by itself once the work is done. Nobody has to chase anybody.</p>
-  <div class="cta"><a href="#game">Play the demo</a><a href="#write">Write my deal</a><button id="install" hidden>Add it to my device</button></div>
+  <div><h1>Get paid when the work is done.</h1><p>Tell the AI your deal in everyday words and it writes you a <b>smart contract</b>: an agreement that holds the money and pays it out by itself once the work is done. No coding.</p>
+  <div class="cta"><a href="#game">Play the demo</a><a href="#write">Chat with aiAI</a><button id="install" hidden>Add it to my device</button></div>
   <p class="z"><b>$0.</b> No sign-up, no fees, no cut of your money. It’s open source.</p></div>
 </div></section>
 <section id="game"><div class="in">
@@ -43,7 +43,11 @@
   <p class="fine">Late pay is normal for freelancers: <a href="https://www.getinvoicefree.app/blog-freelance-late-payment-statistics.html">85% say it happens</a> at least some of the time, in a 2025 survey by Remote. Holding the money first is how you stop waiting for it.</p>
 </div></section>
 <section class="type" id="write"><div class="in">
-  <label for="deal"><h2 class="big">What’s your deal?</h2></label>
+  <h2 class="big">What’s your deal?</h2>
+  <div class="chat"><div id="talk" role="log" aria-live="polite" aria-label="Conversation"></div>
+    <form id="ask"><label class="vh" for="msg">Your message</label><textarea id="msg" rows="1" maxlength="600" placeholder="a client is paying me 2k for a website, half now half when it’s live"></textarea><button>Send</button></form></div>
+  <p class="fine">The AI can get things wrong. What counts is the exact deal below, and a strict checker has to accept it before any contract is written.</p>
+  <label for="deal"><h3 class="ex3">The exact deal</h3></label>
   <div class="ed"><div id="ink" aria-hidden="true"></div><textarea id="deal" rows="3" maxlength="1200" spellcheck="false" autocomplete="off" aria-describedby="notes"></textarea></div>
   <div class="ex" id="ex" role="group" aria-label="Example deals"></div>
   <div id="notes" aria-live="polite"></div>
@@ -64,11 +68,11 @@
   <ol><li><b>Write the deal here</b> and play it through with the other person until you both like how it ends.</li><li><b>Open it in Remix</b>, a free tool for launching contracts, with one click. You’ll each need a crypto wallet, which is also free.</li><li><b>Launch it on a test network first.</b> The money there is pretend, and everything else is real.</li><li><b>Have it reviewed</b> by someone who knows smart contracts before it holds real money. This code hasn’t been audited.</li></ol>
 </div></section>
 <section class="how"><div class="in">
-  <h2>How it reads you</h2>
+  <h2>How it works</h2>
   <div class="cols">
-    <p><b>It doesn’t guess.</b> Every word has to mean something to it. If one doesn’t, it stops and shows you the word. There’s no language model inside, so the same sentence always gives the same contract.</p>
-    <p><b>It asks what you forgot.</b> Most bad deals leave out what happens when things go wrong. Leave off the refund date and it won’t write the contract until you add one.</p>
-    <p><b>It checks itself.</b> The simulator and the compiled contract are run side by side on thousands of random moves. Both have to agree on every payment and every refusal.</p>
+    <p><b>The AI listens.</b> It turns the way you talk into one exact sentence. That’s its whole job. It never writes the code and never decides what’s allowed.</p>
+    <p><b>A checker doubts it.</b> Every word in that sentence has to mean something. If a term is missing, like a refund date, it won’t write the contract until you answer. If the AI adds a number you never said, you’re told.</p>
+    <p><b>The contract is tested.</b> It’s built from templates, so the same sentence always gives the same code. The simulator and the compiled contract are run side by side on thousands of random moves. Both have to agree on every payment and every refusal.</p>
   </div>
   <h3>What it can write</h3>
   <ul><li>Payments held until someone approves the work, in up to 20 steps</li><li>Payments on a schedule</li><li>Vesting, with or without a cliff</li><li>Automatic splits between up to 20 people</li></ul>
@@ -76,7 +80,7 @@
   <ul><li>Settle an argument. If the approver refuses to approve, the money goes back on the refund date.</li><li>See the real world. A contract can’t tell if a design is good. A person has to say so.</li><li>Undo. Once money is released, it’s gone.</li></ul>
 </div></section>
 </main>
-<footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. MIT license. Nothing you type leaves this page.</p></div></footer>
+<footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. MIT license. Chat messages go to an AI model run by Cloudflare. This app doesn’t save them.</p></div></footer>
 <script type="module" src="game.js"></script>
 <script type="module" src="app.js"></script>
 </body>
