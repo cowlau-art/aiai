@@ -10,7 +10,7 @@ const EXAMPLES = [
   ['A monthly retainer', 'Pay Ana $2,000 every month for 6 months. I can cancel anytime.'],
   ['Something missing', 'Pay Ana $500 when the design is approved.'],
 ];
-const PROMPTS = ['a client is paying me 2k for a website, half when the design is approved and half when it’s live', 'my band of 3 wants every sale split evenly', 'what is a smart contract?'];
+const PROMPTS = ['a client is paying me 2k for a website, half when the design is approved and half when it’s live', 'ana, ben and cara are a band and want every sale split evenly', 'what is a smart contract?'];
 const WHY = { 'only payer': 'only the payer can do that', 'only payee': 'only the person being paid can do that', 'only approver': 'only the approver can do that', 'not funded': 'nobody has put the money in yet', 'already funded': 'the money is already in', 'already released': 'that step is already paid', 'too late': 'the refund date has passed', 'too early': 'it isn’t the refund date yet', 'already refunded': 'the refund already went out', 'nothing left': 'there’s nothing left to return', 'nothing due': 'nothing is due yet', 'already cancelled': 'it’s already cancelled' };
 const up = s => s[0].toUpperCase() + s.slice(1), low = s => s === 'You' ? 'you' : s;
 let R, sim, log = [];

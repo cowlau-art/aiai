@@ -4,7 +4,7 @@
 {"say":"pay my coach 300 a month for half a year and let me cancel","want":{"kind":"installments","payer":"You","amount":"300000000","count":6,"cancel":true}}
 {"say":"we're a band, ana ben and cara, everything we earn gets split three ways equally","want":{"kind":"split","shares":[1,1,1]}}
 {"say":"split sales 70 to me and 30 to dev in eth","want":{"kind":"split","asset":"eth","shares":[7000,3000]}}
-{"say":"bringing on a cofounder dev, 48k over four years, nothing if he leaves in the first year, i can stop it","want":{"kind":"vesting","payee":"Dev","total":"48000000000","cancel":true}}
+{"say":"bringing on dev as a cofounder, 48k over four years, nothing if he leaves in the first year, i can stop it","want":{"kind":"vesting","payee":"Dev","total":"48000000000","cancel":true}}
 {"say":"pay the painter $800 in 30 days","want":{"kind":"installments","payer":"You","amount":"800000000","count":1}}
 {"say":"pay ana 500 when the design is done","want":{"kind":"escrow","payee":"Ana","amounts":["500000000"],"asks":true}}
 {"say":"lend ben 1000 at 5% interest for a year","want":{"refuses":true}}

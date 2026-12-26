@@ -70,7 +70,7 @@ export function parse(input) {
     if (shares.length > 20) say('error', 'A split here can have up to 20 people.');
     if (shares.some(s => s.share === 0)) say('error', 'Nobody can have a 0% share.');
     if (new Set(shares.map(s => s.to.toLowerCase())).size < shares.length) say('error', 'The same person appears twice in the split.');
-    const cur = take('\\b(?:in\\s+)?(?:ETH|ether|USDC?|dollars)\\b', 'money');
+    const cur = take('\\b(?:in\\s+)?(?:(?:ETH|eth|ether|USDC?|dollars)\\b|\\$(?!\\s?\\d))', 'money');
     if (!cur) say('assumed', 'You didn’t name a currency, so this splits digital dollars (USDC).');
     return done({ kind: 'split', asset: cur && /eth/i.test(cur[0]) ? 'eth' : 'usd', shares });
   }

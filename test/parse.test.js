@@ -12,6 +12,7 @@ const reads = [
   ['I’ll pay Ana $1.5k when done. Refund after 5 days', 'You pay Ana $1,500 when done. You approve. Refund you after 5 days.'],
   ['Split revenue 70/30 between Ana and Ben in ETH', 'Split every payment 70% to Ana and 30% to Ben, in ETH.'],
   ['Split every payment equally between Ana, Ben and Cy', 'Split every payment equally between Ana, Ben and Cy, in USDC.'],
+  ['Split every payment equally between Ana, Ben and Cy, in $', 'Split every payment equally between Ana, Ben and Cy, in USDC.'],
   ['Vest 10,000 USDC to Ana over 4 years with a 1 year cliff. I can cancel anytime.', 'You vest $10,000 to Ana over 4 years with a 1 year cliff. You can cancel.'],
   ['Pay my landlord 0.5 ETH every month for 1 year', 'You pay the landlord 0.5 ETH every month 12 times.'],
   ['Pay Ana $500 after 30 days', 'You pay Ana $500 after 30 days.'],
