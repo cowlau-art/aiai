@@ -1,6 +1,6 @@
 header a.logo{font:900 40px/1 var(--d);color:var(--lemon);text-decoration:none;padding:0}header a.logo:hover{color:#fff}
 .lead{font-size:clamp(18px,1.7vw,22px);line-height:1.4;max-width:46em;margin-bottom:26px}
-#year{background:var(--ink);color:#fff;padding:clamp(34px,5vw,64px) 0 clamp(36px,5vw,64px)}#year h1{font-size:clamp(50px,7.6vw,108px);max-width:none;line-height:.82;margin-bottom:20px}
+#year{background:var(--ink);color:#fff;padding:clamp(34px,5vw,64px) 0 clamp(36px,5vw,64px)}#year h1{font-size:clamp(50px,6.9vw,94px);max-width:none;line-height:.82;margin-bottom:20px}
 .desk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.5fr);gap:clamp(22px,3.4vw,52px);align-items:start}.desk .ctl{gap:18px}
 #year input[type=range]{accent-color:var(--lemon)}.hint{font-size:14.5px;font-weight:400;color:#b9c9de;line-height:1.45}
 .pre{display:flex;flex-wrap:wrap;gap:8px}.pre button{background:none;color:#fff;border-color:#5f7ca2;font-size:15px;padding:8px 13px}.pre button:hover,.pre button[aria-pressed=true]{background:var(--lemon);color:var(--ink);border-color:var(--lemon)}
