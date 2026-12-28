@@ -38,7 +38,7 @@ function code() {
 
 const money = a => sayMoney(a, R.deal.asset);
 const when = t => { if (!t) return 'Start'; const d = Math.floor(t / 86400); return d ? `Day ${d.toLocaleString('en-US')}` : `Hour ${Math.floor(t / 3600)}`; };
-let oracle = { liars: 0, wrongSource: false, quiet: false, eth: 3000, last: null }; const isKind = () => !!KINDS[R.deal.kind], priceMode = () => KINDS[R.deal.kind]?.oracle === 'price';
+let oracle = { liars: 0, wrongSource: false, quiet: false, eth: 1500, last: null }; const isKind = () => !!KINDS[R.deal.kind], priceMode = () => KINDS[R.deal.kind]?.oracle === 'price';
 function tick() { if (priceMode() && !oracle.quiet) { oracle.last = price(oracle.eth, oracle); sim.feed(BigInt(Math.round(oracle.last.value * 1e8))); } }
 function reset() { sim = simulate(R.deal); log = []; ran = null; Object.assign(oracle, { liars: 0, wrongSource: false, quiet: false, last: null }); tick(); draw(); }
 const now = () => (sim.state || sim.S).now;
@@ -175,7 +175,7 @@ const bubble = (cls, html) => { const d = document.createElement('div'); d.class
 const chips = list => `<div class="fx">${list.map(([t, k, v]) => `<button type="button" data-${k}="${esc(v)}">${esc(t)}</button>`).join('')}</div>`;
 function present(deal, lead) { // show what the checker made of a sentence
   $('deal').value = deal; read(); const r = R, q = r.issues.find(i => i.level === 'question'), bad = r.issues.filter(i => i.level === 'error');
-  const made = invented(deal, said.join(' ')), odd = strangers(deal, said.join(' ')), notes = [...(odd.length ? [`You didn’t mention ${odd.join(' or ')}. Check who’s in this deal.`] : []), ...(swapped(deal, said.join(' ')) ? ['This deal has you in it, and you didn’t mention yourself. Check the names.'] : []), ...(made.length ? [`I worked out ${made.map(n => n.toLocaleString('en-US')).join(' and ')} myself. Check it’s what you meant.`] : []), ...r.issues.filter(i => i.level === 'assumed').map(i => i.text)];
+  const made = invented(deal, said.join(' ')), odd = strangers(deal, said.join(' ')), notes = [...(odd.length ? [`You didn’t mention ${odd.join(' or ')}. Check who’s in this deal.`] : []), ...(swapped(deal, said.join(' ')) ? ['This deal has you in it, and you didn’t mention yourself. Check the names.'] : []), ...(made.length ? [`You didn’t say ${made.map(n => n.toLocaleString('en-US')).join(' or ')}. Check it’s what you meant.`] : []), ...r.issues.filter(i => i.level === 'assumed').map(i => i.text)];
   asked = '';
   if (r.ok) bubble('ai ok', `${lead ? esc(lead) : 'Your smart contract is written.'}<q>${esc(r.readback)}</q>${notes.map(n => `<small>${esc(n)}</small>`).join('')}${chips([['Play it through', 'go', '.play'], ['See the code', 'go', '.code']])}`);
   else if (bad.length) bubble('ai er', `The checker won’t accept that yet: ${esc(bad[0].text)} Try saying it another way.`);

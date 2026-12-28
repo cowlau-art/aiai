@@ -8,7 +8,7 @@ export const FORMS = {
   'A delivery, with an optional temperature rule. Chainlink reports it': 'I pay Ana $10,000 when Chainlink reports the delivery. Each hour above 8 degrees takes off 5%, up to 50%. Refund me after 30 days.',
   'Priced in dollars, paid in ETH at Chainlink’s price': 'Ben pays Ana $2,000 in ETH when the site is live. Ben approves. Ben leaves 2 ETH. Refund Ben after 60 days.',
   'A loan against ETH': 'I borrow $1,000 from Ana and leave 1 ETH. I pay back $1,100 within 30 days. Ana can take the ETH if it’s worth less than $1,300.',
-  'A swap pool (always ETH and dollars)': 'I open a pool with 10 ETH and $30,000. Each trade pays 0.3%.',
+  'A swap pool (always ETH and dollars)': 'I open a pool with 10 ETH and $15,000. Each trade pays 0.3%.',
   'Tickets or collectibles. The last two sentences are optional': 'I sell 500 tickets called Cow Night for $40 each. I get 10% of every resale. Nobody can resell for more than $60.',
   'A coin with a fixed supply. The middle sentence is an optional airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. Ben, Cara and Dev can each claim 5,000 within 30 days. Ana gets the rest.',
   'A coin with no airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. I get the coins.',
@@ -35,7 +35,7 @@ Form 1 can also have any of these extra sentences at the end, each at most once:
 ${Object.entries(FORMS).map(([k, v]) => `- ${k}: "${v}"`).join('\n')}
 
 RULES
-- The people in the forms (Ana, Ben, Cara, Dev, Kim, the venue, the band) are only examples. Use the people they named, and "I" or "me" for the person talking. "Me, Ben and Cara" is "Ben, Cara and I". If they sell something themselves, write "I sell".
+- The people in the forms (Ana, Ben, Cara, Dev, Kim, the venue, the band) and the numbers are only examples. Never copy one. Use the people they named, and "I" or "me" for the person talking. "Me, Ben and Cara" is "Ben, Cara and I". If they sell something themselves, write "I sell".
 - Work out who pays before you write. Whoever receives the goods or the work is the one who pays, and the refund goes back to that same person. "8k to the farm when it gets here, refund me" is "I pay the farm $8,000", and the refund is to me.
 - Pick the form that does what they want. If they want an outside fact to decide something, use a Chainlink form.
 - In form 5, "the flight delay is above 120 minutes" can measure anything with a number: "the wind in Miami is above 90 miles per hour". Turn hours into minutes if that's the unit you use.
