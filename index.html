@@ -50,7 +50,7 @@
 <section class="type" id="write"><div class="in">
   <h2 class="big">What’s your deal?</h2>
   <div class="chat"><div id="talk" role="log" aria-live="polite" aria-label="Conversation"></div>
-    <form id="ask"><label class="vh" for="msg">Your message</label><textarea id="msg" rows="1" maxlength="600" placeholder="Say it how you’d text it"></textarea><button>Send</button></form></div>
+    <form id="ask"><label class="vh" for="msg">Your message</label><textarea id="msg" rows="1" maxlength="3000" placeholder="Say it how you’d text it"></textarea><button>Send</button></form><div class="own" id="own"></div></div>
   <p class="fine">The AI can get things wrong. What counts is the exact deal below, and a strict checker has to accept it before any contract is written.</p>
   <h3 class="ex3">Or start from one of these</h3>
   <div id="shelf" role="group" aria-label="Scenarios"></div>
@@ -93,7 +93,7 @@
   <ul><li>Settle an argument by itself. You can name a judge who decides. Without one, unapproved money goes back on the refund date.</li><li>See the real world by itself. A person or an oracle has to tell it, and if they’re wrong, so is the contract.</li><li>Undo. Once money is released, it’s gone.</li></ul>
 </div></section>
 </main>
-<footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. MIT license. Chat messages go to an AI model run by Cloudflare or Anthropic. This app doesn’t save them.</p></div></footer>
+<footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. MIT license. Chat messages go to an AI model run by Cloudflare. This app doesn’t save them. If you use your own ChatGPT or Claude, that chat stays between you and them.</p></div></footer>
 <script type="module" src="game.js"></script>
 <script type="module" src="app.js"></script>
 </body>

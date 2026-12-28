@@ -1,4 +1,6 @@
 // The deal at the top of the page: the AI or the switches write it, and then a year of real hours runs through it.
+import { setup, unwrap } from '../src/handoff.js';
+import { ENERGY } from '../src/prompt.js';
 import { invented } from '../src/guard.js';
 import { CLAUSES, agreement, decisions, parse, restate, solidity, usd as dollars } from './agreement.js';
 import { clock } from './model.js';
@@ -121,12 +123,12 @@ const bubble = (cls, html) => { const e = document.createElement('div'); e.class
 function present(text, lead) {
   const r = parse(text), bad = r.issues.find(i => i.level === 'error'), q = r.issues.find(i => i.level === 'question'), made = invented(text, said.join(' ')); asked = '';
   if (r.ok) { const old = restate(deal); draft = ''; setDeal(r.deal); const fresh = CLAUSES.filter(c => c.id in deal && !old.includes(c.say(deal[c.id]))).map(c => c.say(deal[c.id]));
-    bubble('ai ok', `${esc(lead || 'It’s in the contract.')}${fresh.length ? `<q>${esc(fresh.join(' '))}</q>` : ''}${made.length ? `<small>I worked out ${made.map(n0).join(' and ')} myself. Check it’s what you meant.</small>` : ''}${chips([['Watch it run', 'go', '#run'], ['See the code', 'go', '#live']])}`); }
+    bubble('ai ok', `${esc(lead || 'It’s in the contract.')}${fresh.length ? `<q>${esc(fresh.join(' '))}</q>` : ''}${made.length ? `<small>You didn’t say ${made.map(n0).join(' or ')}. Check it’s what you meant.</small>` : ''}${chips([['Watch it run', 'go', '#run'], ['See the code', 'go', '#live']])}`); }
   else if (bad) bubble('ai er', `The checker won’t accept that yet: ${esc(bad.text)} Try saying it another way.`);
   else { draft = text; asked = q.text; bubble('ai', `${lead ? esc(lead) + ' ' : ''}<b>${esc(q.text)}</b>${chips(q.fixes.map(f => [f.label, 'fix', f.append]))}`); }
 }
 async function send(text) {
-  text = text.trim(); if (!text || busy) return; busy = true; $('ask').querySelector('button').disabled = true; bubble('me', esc(text)); said.push(text); $('msg').value = ''; grow();
+  text = own ? unwrap(text) : text.trim(); if (!text || busy) return; busy = true; $('ask').querySelector('button').disabled = true; bubble('me', esc(text)); said.push(text); $('msg').value = ''; grow();
   const exact = parse(text); if (exact.deal && Object.keys(exact.deal).length && !exact.issues.some(i => i.level === 'error')) present(exact.ok || 'size' in exact.deal ? text : restate({ ...deal, ...exact.deal }));
   else { const wait = bubble('ai dots', '<i></i><i></i><i></i>'); let a; try { const r = await fetch('/api/aiai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ about: 'energy', message: text, deal: draft || restate(deal), asked }) }); a = await r.json(); if (!r.ok && !a.error) a = { error: 'Something went wrong.' }; } catch { a = { error: 'I can’t reach the AI right now.' }; }
     wait.remove(); if (a.error) bubble('ai er', `${esc(a.error)} The switches beside this chat still work.`); else if (a.deal && a.deal !== restate(deal).replace(/’/g, "'") && a.deal !== restate(deal)) present(a.deal, a.reply); else bubble('ai', esc(a.reply || 'That’s already in the deal.')); }
@@ -135,5 +137,7 @@ async function send(text) {
 const grow = () => { const m = $('msg'); m.style.height = 'auto'; m.style.height = m.scrollHeight + 4 + 'px'; };
 $('msg').oninput = grow; $('msg').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('msg').value); } }; $('ask').onsubmit = e => { e.preventDefault(); send($('msg').value); };
 $('talk').onclick = e => { const b = e.target.closest('button'); if (!b) return; const D = b.dataset; if (D.say) send(D.say); else if (D.go) document.querySelector(D.go).scrollIntoView(); else if (D.fix) { bubble('me', esc(b.textContent)); said.push(b.textContent, D.fix); present(draft + D.fix); } };
+let own = null;
+setup({ box: $('own'), system: ENERGY, state: () => ({ message: $('msg').value.trim() || said.at(-1) || '', deal: restate(deal) }), onOpen(name, copied) { own = name || 'your AI'; bubble('ai', `${name ? `${name} is open in a new tab. ${copied ? 'If its box is empty, paste. The prompt is already copied.' : ''}` : copied ? 'Copied. Paste it into any AI you like.' : 'Your browser didn’t let me copy that. Try one of the other buttons.'} When it gives you the finished deal, <b>paste it here</b> and I’ll put it in the contract.`); $('msg').value = ''; $('msg').placeholder = 'Paste the finished deal here'; } });
 bubble('ai', `Hi, I’m aiAI. I’ve started you off with a simple deal: 100 MW of wind for a year at $40. Tell me what to change, and I’ll rewrite the contract.${chips(['keep my price between 30 and 50 bucks', 'the farm has to make 60,000 mwh a month or pay me 20 bucks for every one it’s short, max 1 million', 'what if there’s a storm?', 'solar instead, for 6 months'].map(p => [p, 'say', p]))}`);
 setDeal(deal);

@@ -93,7 +93,7 @@ sentence ─> parse.js ─> deal (plain JSON) ─┬─> restate.js   the deal i
                                            └─> solidity.js  one readable contract
 ```
 
-**The AI listens, the checker decides.** A language model (Claude if you add a key, otherwise Gemma on Cloudflare Workers AI with Llama as a backup) turns everyday words into one sentence in an exact form. That is all it does. It never writes Solidity, and nothing it says becomes a contract unless the parser accepts the sentence. If the AI adds a number you never said, the app tells you to check it. If the AI is unavailable, exact sentences still work.
+**The AI listens, the checker decides.** A language model (Gemma on Cloudflare Workers AI, with Llama as a backup) turns everyday words into one sentence in an exact form. That is all it does. It never writes Solidity, and nothing it says becomes a contract unless the parser accepts the sentence. If the AI adds a number you never said, the app tells you to check it. If the AI is unavailable, exact sentences still work.
 
 **The checker refuses instead of guessing.** It's a small grammar, not a language model. Every word must be used by a rule or be harmless filler. "Never pay Ana $500 when it's done" isn't quietly read as "pay Ana". It stops and points at *Never*. The same sentence always gives the same contract.
 
@@ -128,9 +128,9 @@ npm test
 | `evals/` | Python | Grades the chatbot on everyday requests, through the same checker the app uses |
 | `test/` | JavaScript, Solidity | The tests above, and the misbehaving tokens they use |
 
-## Running the chatbot on Claude
+## Using your own ChatGPT or Claude
 
-Add a secret called `ANTHROPIC_API_KEY` to the Worker (`npx wrangler secret put ANTHROPIC_API_KEY`). It uses `claude-opus-5-6` unless you set `CLAUDE_MODEL`. The checker and the templates stay the same, so Claude can't write Solidity into your contract either. If Claude fails, the free models answer.
+The free chatbot is a small model. For a smarter one, press ChatGPT or Claude under the chat. It opens your own account, free ones included, with the instructions filled in. Paste the finished deal back and the same checker reads it. The site never sees your account, and there's no API key anywhere.
 
 ## Grading the chatbot
 

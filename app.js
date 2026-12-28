@@ -1,7 +1,9 @@
 import { invented, strangers, swapped } from './src/guard.js';
 import { applyFix, build, restate, sayDuration, sayMoney, seconds, simulate } from './src/index.js';
+import { setup, unwrap } from './src/handoff.js';
 import { KINDS } from './src/kinds.js';
 import { NODES, fact, livePrice, price } from './src/oracle.js';
+import { SYSTEM } from './src/prompt.js';
 import { SCENARIOS, SIMPLE } from './src/scenarios.js';
 import { about, cents2 } from './src/shared.js';
 import { trace } from './src/trace.js';
@@ -176,16 +178,17 @@ const chips = list => `<div class="fx">${list.map(([t, k, v]) => `<button type="
 function present(deal, lead) { // show what the checker made of a sentence
   $('deal').value = deal; read(); const r = R, q = r.issues.find(i => i.level === 'question'), bad = r.issues.filter(i => i.level === 'error');
   const made = invented(deal, said.join(' ')), odd = strangers(deal, said.join(' ')), notes = [...(odd.length ? [`You didn’t mention ${odd.join(' or ')}. Check who’s in this deal.`] : []), ...(swapped(deal, said.join(' ')) ? ['This deal has you in it, and you didn’t mention yourself. Check the names.'] : []), ...(made.length ? [`You didn’t say ${made.map(n => n.toLocaleString('en-US')).join(' or ')}. Check it’s what you meant.`] : []), ...r.issues.filter(i => i.level === 'assumed').map(i => i.text)];
-  asked = '';
+  asked = ''; if (r.ok) own = null;
   if (r.ok) bubble('ai ok', `${lead ? esc(lead) : 'Your smart contract is written.'}<q>${esc(r.readback)}</q>${notes.map(n => `<small>${esc(n)}</small>`).join('')}${chips([['Play it through', 'go', '.play'], ['See the code', 'go', '.code']])}`);
-  else if (bad.length) bubble('ai er', `The checker won’t accept that yet: ${esc(bad[0].text)} Try saying it another way.`);
+  else if (bad.length) bubble('ai er', `The checker won’t accept that yet: ${esc(bad[0].text)} ${own ? `Send that back to ${esc(own)} and it can fix it.${chips([['Copy that', 'tell', `aiAI’s checker refused it: ${bad.map(i => i.text).join(' ')} Use the exact wording from the instructions, and give me the whole deal again.`]])}` : 'Try saying it another way.'}`);
   else if (q) { asked = q.text; bubble('ai', `${lead ? esc(lead) + ' ' : ''}<b>${esc(q.text)}</b>${chips(q.fixes.map(f => [f.label, 'fix2', f.append]))}`); }
 }
+let own = null; // set while someone is using their own AI
 async function send(text) {
-  text = text.trim(); if (!text || busy) return; busy = true; $('ask').querySelector('button').disabled = true;
+  text = own ? unwrap(text) : text.trim(); if (!text || busy) return; busy = true; $('ask').querySelector('button').disabled = true;
   bubble('me', esc(text)); said.push(text); turns.push({ who: 'person', text }); $('msg').value = ''; grow();
   const exact = build(text); // already an exact deal: no AI needed
-  if (exact.deal && !exact.issues.some(i => i.level === 'error')) present(text);
+  if (exact.deal && (own || !exact.issues.some(i => i.level === 'error'))) { chatting = true; present(text); }
   else {
     const wait = bubble('ai dots', '<i></i><i></i><i></i>'); let a;
     try { const r = await fetch('/api/aiai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: text, deal: chatting ? $('deal').value : '', asked, history: turns.slice(-6) }) }); a = await r.json(); if (!r.ok && !a.error) a = { error: 'Something went wrong.' }; } catch { a = { error: 'I can’t reach the AI right now.' }; }
@@ -201,8 +204,10 @@ let chatting = false; const grow = () => { const m = $('msg'); m.style.height = 
 $('msg').oninput = grow; $('msg').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('msg').value); } };
 $('ask').onsubmit = e => { e.preventDefault(); send($('msg').value); };
 $('talk').onclick = e => { const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+  if (D.tell) { navigator.clipboard?.writeText(D.tell).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = D.tell; }); return; }
   if (D.say) send(D.say); else if (D.go) document.querySelector(D.go).scrollIntoView();
   else if (D.fix2) { bubble('me', esc(b.textContent)); said.push(b.textContent); present(applyFix($('deal').value, { append: D.fix2 })); } };
+setup({ box: $('own'), system: SYSTEM, state: () => ({ message: $('msg').value.trim() || said.at(-1) || '', deal: chatting ? $('deal').value : '' }), onOpen(name, copied) { own = name || 'your AI'; bubble('ai', `${name ? `${name} is open in a new tab. ${copied ? 'If its box is empty, paste. The prompt is already copied.' : ''}` : copied ? 'Copied. Paste it into any AI you like.' : 'Your browser didn’t let me copy that. Try one of the other buttons.'} When it gives you the finished deal, <b>paste it here</b> and I’ll check it and write the contract.`); $('msg').value = ''; $('msg').placeholder = 'Paste the finished deal here'; } });
 bubble('ai', `Hi, I’m aiAI. Tell me who’s paying whom, how much, and what has to happen first. I’ll write the smart contract.${chips(PROMPTS.map(p => [p, 'say', p]))}`);
 
 // ---- what you keep

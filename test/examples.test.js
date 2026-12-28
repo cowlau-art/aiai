@@ -5,7 +5,9 @@ import { EXAMPLES, render } from '../contracts/build.js';
 import { invented } from '../src/guard.js';
 import { readAnswer } from '../worker/chat.js';
 import { parse } from '../src/index.js';
-import { FORMS, SYSTEM, chat } from '../worker/chat.js';
+import { chat } from '../worker/chat.js';
+import { ENERGY, FORMS, SYSTEM } from '../src/prompt.js';
+import { handoff, unwrap } from '../src/handoff.js';
 import { SCENARIOS, SIMPLE } from '../src/scenarios.js';
 import { fact, price } from '../src/oracle.js';
 import { solidity } from '../src/index.js';
@@ -40,10 +42,12 @@ test('the model network: five matching answers get through, and the middle price
   assert.equal(fact('a', 'b', { liars: 2 }).value, 'a'); assert.equal(fact('a', 'b', { liars: 3 }).value, null); assert.equal(fact('a', 'b', { liars: 4 }).value, null); assert.equal(fact('a', 'b', { liars: 5 }).value, 'b'); assert.equal(fact('a', 'b', { wrongSource: true }).value, 'b');
   assert.ok(price(3000, { liars: 3 }).value > 2990); assert.equal(price(3000, { liars: 4 }).value, 1);
 });
-test('with a key the chatbot asks Claude, and falls back to the free model if Claude fails', async () => {
-  const real = globalThis.fetch, asked = []; const go = async (reply, status = 200) => { globalThis.fetch = async (u, o) => { asked.push([u, JSON.parse(o.body), o.headers]); return new Response(JSON.stringify(reply), { status }); }; const r = await chat(new Request('https://x.test/api/aiai', { method: 'POST', body: JSON.stringify({ message: 'hi' }) }), { ANTHROPIC_API_KEY: 'k', AI: { run: async () => ({ response: '{"deal":"","reply":"free"}' }) } }); return r.json(); };
-  try { assert.deepEqual(await go({ content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: '{"deal":"","reply":"hello"}' }] }), { deal: '', reply: 'hello', by: 'Claude' }); assert.equal(asked[0][1].model, 'claude-opus-5-6'); assert.equal(asked[0][2]['x-api-key'], 'k'); assert.equal((await go({ error: 1 }, 529)).reply, 'free'); } finally { globalThis.fetch = real; }
+test('the prompt for your own AI is complete, and its answer is read however it’s pasted', () => {
+  for (const sys of [SYSTEM, ENERGY]) { const p = handoff(sys, { message: 'sell 5 tickets' }); assert.match(p, /code block/); assert.match(p, /sell 5 tickets$/); assert.doesNotMatch(p, /JSON|deal empty/); assert.ok(p.length < 14000 && encodeURIComponent(p).length < 14000, String(encodeURIComponent(p).length)); }
+  assert.match(handoff(SYSTEM), /asking me what deal/); const d = 'I pay Ana $5 when it’s done. Refund me after 3 days.';
+  for (const t of [d, `Here you go:\n\`\`\`\n${d}\n\`\`\`\nPaste that!`, `\`\`\`text\n${d.replace('. ', '.\n')}\n\`\`\``, `“${d}”`, `Deal: ${d}`, JSON.stringify({ deal: d, reply: 'ok' })]) assert.equal(unwrap(t), d);
 });
+test('nothing here can spend the owner’s money on an AI', () => assert.doesNotMatch(readFileSync(new URL('../worker/chat.js', import.meta.url), 'utf8'), /API_KEY|anthropic|openai/i));
 test('a number the person never said is sent back to the AI once', async () => {
   const said = ['{"deal":"I sell 100 tickets called Moo for $20 each. I get 7% of every resale.","reply":"a"}', '{"deal":"I sell 100 tickets called Moo for $20 each. I get 10% of every resale.","reply":"b"}'], seen = []; const run = async (m, o) => { seen.push(o.messages[1].content); return { response: said[seen.length - 1] }; };
   const r = await (await chat(new Request('https://x.test/api/aiai', { method: 'POST', body: JSON.stringify({ message: 'sell 100 tickets to moo at 20 bucks, i get 10% of resales' }) }), { AI: { run } })).json(); assert.equal(seen.length, 2); assert.match(seen[1], /never said 7/); assert.match(r.deal, /10%/);
