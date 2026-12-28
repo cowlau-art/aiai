@@ -1,5 +1,6 @@
 // The AI half of aiAI. A language model turns everyday words into one strict sentence, and that's all it's allowed to do.
 // It never writes Solidity and never decides what is valid: src/parse.js reads its sentence and can refuse it.
+import { invented, strangers, swapped } from '../src/guard.js';
 const MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.1-8b-instruct-fp8-fast'];
 
 // Every line here is a deal the checker accepts. test/examples.test.js makes sure of it.
@@ -113,11 +114,17 @@ export async function chat(request, env) {
   const talk = Array.isArray(b.history) ? b.history.slice(-6).filter(t => t && t.text !== b.message).map(t => `${t.who === 'you' ? 'You' : 'They'}: ${String(t.text).slice(0, 300)}`).join('\n') : '';
   const about = [talk && `Earlier in this chat:\n${talk}`, b.deal && `The current deal: "${String(b.deal).slice(0, 2000)}"`, b.asked && `You just asked: "${String(b.asked).slice(0, 300)}"`].filter(Boolean).join('\n');
   messages.push({ role: 'user', content: (about ? about + '\n' : '') + `They say: "${message}"` });
-  if (env.ANTHROPIC_API_KEY) try { const out = readAnswer(await Promise.race([claude(env, messages[0].content, messages[1].content), slow(25000)])); if (out && (out.deal || out.reply)) return json({ ...out, by: 'Claude' }); } catch (e) { console.log('claude', String(e).slice(0, 200)); }
+  // Anything in the deal the person never said goes back once, before they see it.
+  const heard = [message, b.deal, b.asked, talk].filter(Boolean).join(' '), user = messages[1].content;
+  const check = async (out, again) => {
+    if (!out?.deal || b.about === 'energy') return out; const odd = [...invented(out.deal, heard).map(String), ...strangers(out.deal, heard), ...(swapped(out.deal, heard) ? ['yourself, as "me" or "I"'] : [])]; if (!odd.length) return out;
+    const next = await again(`${user}\n\nYou answered: ${JSON.stringify(out)}\nBut they never said ${odd.join(', ')}. If you worked a number out from theirs, such as hours into minutes or half of a total, keep it. If it came from an example, use what they actually said, or leave that sentence out. Answer again with the same kind of JSON.`).catch(() => null); return next?.deal && invented(next.deal, heard).length + strangers(next.deal, heard).length <= odd.length ? next : out;
+  };
+  if (env.ANTHROPIC_API_KEY) try { const go = async c => readAnswer(await Promise.race([claude(env, messages[0].content, c), slow(25000)])), out = await check(await go(user), go); if (out && (out.deal || out.reply)) return json({ ...out, by: 'Claude' }); } catch (e) { console.log('claude', String(e).slice(0, 200)); }
   for (const model of MODELS) {
     try {
-      const r = await Promise.race([env.AI.run(model, { messages, temperature: 0, max_tokens: 700, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) }), slow(14000)]);
-      const out = readAnswer(text(r)); if (out && (out.deal || out.reply)) return json(out);
+      const go = async c => readAnswer(text(await Promise.race([env.AI.run(model, { messages: [messages[0], { role: 'user', content: c }], temperature: 0, max_tokens: 700, ...(model.includes('gemma') ? { chat_template_kwargs: { enable_thinking: false } } : {}) }), slow(14000)])));
+      const out = await check(await go(user), go); if (out && (out.deal || out.reply)) return json(out);
     } catch (e) { console.log(model, String(e).slice(0, 200)); }
   }
   return json({ error: 'The AI is busy or has used up today’s free allowance.' }, 503);
