@@ -15,3 +15,16 @@ export function randomDeal(r) {
   let left = 10000; const shares = names.map((to, i) => { const share = i === n - 1 ? left : r.int(1, left - (n - 1 - i)); left -= share; return { to, share }; });
   return { kind, asset, shares };
 }
+const NAMES = ['Cara', 'Dev', 'the inspector', 'Elena', 'Kim', 'Lee', 'You'];
+export function randomProject(r) {
+  let d; do d = randomDeal(r); while (d.kind !== 'escrow'); d = { ...d, kind: 'project', payer: r.pick(['Ben', 'You']), payee: 'Ana', approver: r.pick(['Zed', 'Ben']), milestones: d.milestones.slice(0, 3), refundAfter: { n: r.int(5, 20), unit: 'day' } };
+  const pick = NAMES.filter(x => x !== d.payer).sort(() => r.f() - .5), maybe = (k, f) => { if (r.f() < .6) d[k] = f(); };
+  maybe('votes', () => { const n = r.int(2, 4); return { need: r.int(1, n), who: pick.slice(0, n) }; }); if (d.votes) delete d.approver;
+  maybe('late', () => { const rate = r.int(1, 4000); return { rate, every: { n: 1, unit: r.pick(['day', 'week']) }, after: { n: r.int(1, 4), unit: 'day' }, max: r.int(rate, 10000) }; });
+  maybe('weather', () => ({ max: r.int(1, 6) })); maybe('cost', () => ({ thing: r.pick(['steel', 'lumber']), over: r.int(0, 2000), max: r.int(1, 3000) })); maybe('hold', () => ({ part: r.int(1, 5000), for: { n: r.int(1, 3), unit: 'day' } })); maybe('judge', () => r.pick(NAMES.filter(x => x !== d.payer))); if (!d.votes && !d.late && !d.hold) d.judge ??= 'Kim'; return d;
+}
+export function randomAgreement(r) {
+  const c = (lo, hi) => r.int(lo, hi) * r.pick([1, 100]), low = c(0, 60), d = { size: { mw: r.int(1, 1000), fuel: r.pick(['wind', 'solar']), months: r.int(1, 4) }, price: r.f() < .5 ? { low, high: low } : { low, high: low + c(0, 40) } }, maybe = (k, f) => { if (r.f() < .55) d[k] = f(); };
+  maybe('stop', () => c(0, 50)); maybe('cap', () => c(1, 100)); maybe('most', () => r.int(1, 40)); maybe('promise', () => ({ mwh: r.int(1, 200), rate: c(1, 90), cap: c(1, 9000) })); maybe('storm', () => true); maybe('dispute', () => r.int(1, 3)); maybe('missing', () => r.int(1, 2)); maybe('exit', () => ({ days: 1, fee: c(0, 5000) }));
+  const amount = r.int(2, 900000) * r.pick([1, 10, 100]); d.margin = { amount, days: r.int(1, 2), min: r.int(1, amount) }; return d;
+}

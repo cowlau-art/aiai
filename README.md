@@ -101,6 +101,8 @@ sentence ─> parse.js ─> deal (plain JSON) ─┬─> restate.js   the deal i
 
 **The read-back comes from the structure**, not from what you typed, so it shows what the contract will do.
 
+**Every deal gets a term sheet.** [`terms.js`](src/terms.js) lists who's in it, each term with its legal name, what fulfills the contract, what breaks it and what happens to the money. Every lever links to the function behind it. A test fails if a contract has a button the term sheet doesn't explain.
+
 **The picture comes from the code.** Press a button in the simulator and [`trace.js`](src/trace.js) reads the generated Solidity and shows every check that ran, in order, on its real line, up to the one that refused.
 
 ## How it's tested

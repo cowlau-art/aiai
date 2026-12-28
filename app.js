@@ -6,6 +6,7 @@ import { NODES, fact, livePrice, price } from './src/oracle.js';
 import { SYSTEM } from './src/prompt.js';
 import { SCENARIOS, SIMPLE } from './src/scenarios.js';
 import { about, cents2 } from './src/shared.js';
+import { sheet, wire } from './src/terms.js';
 import { trace } from './src/trace.js';
 
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -25,7 +26,7 @@ function read() {
     [...R.issues].sort((a, b) => 'eqa'.indexOf(a.level[0]) - 'eqa'.indexOf(b.level[0])).filter(i => R.ok || i.level !== 'assumed')
       .map(i => `<div class="n ${i.level}">${esc(i.text)}${i.fixes ? `<div class="fx">${i.fixes.map(f => `<button data-fix="${esc(f.append)}">${esc(f.label)}</button>`).join('')}</div>` : ''}</div>`).join('');
   $('out').classList.toggle('off', !R.ok); $('out').inert = !R.ok;
-  extra(); if (R.ok) { reset(); code(); }
+  extra(); if (R.ok) { reset(); code(); drawSheet(); }
 }
 // Buttons that add or drop one clause at a time, for a payment that waits for approval.
 function extra() {
@@ -33,8 +34,15 @@ function extra() {
   const all = Object.keys(EXTRAS).every(k => d[k]), count = (R.code.match(/require\(|\bif \(/g) || []).length;
   $('more').innerHTML = `<h3 class="ex3">Now bring in the lawyers</h3><p>Real contracts pile up conditions. Add one and watch the contract grow.</p><div class="ex">${Object.entries(EXTRAS).map(([k, [n]]) => `<button data-x="${k}" aria-pressed="${!!d[k]}">${d[k] ? '✓' : '+'} ${n}</button>`).join('')}<button data-x="all">${all ? 'Back to simple' : 'Add everything'}</button></div><p class="cnt" aria-live="polite"><b>${R.code.split('\n').length}</b> lines of code, <b>${count}</b> conditions</p>`;
 }
+// Jumps from a line on the term sheet to the function behind it.
+function showCode(fn) {
+  const all = R.code.split('\n'), from = all.findIndex(l => l.startsWith(`    function ${fn}(`) && l.endsWith('{')), to = all.indexOf('    }', from), ln = $('sol').children; for (const e of ln) e.classList.remove('hit'); if (from < 0) return;
+  let top = from; while (/^ {4}\/\//.test(all[top - 1])) top--; for (let i = top; i <= to; i++) ln[i].classList.add('hit'); document.querySelector('.code').scrollIntoView(); const pre = $('sol').parentElement; pre.scrollTop = ln[top].offsetTop - ln[0].offsetTop - 20; pre.focus({ preventScroll: true });
+}
+const drawSheet = wire($('sheet'), { get: () => sheet(R.deal), show: showCode });
 function code() {
-  $('sol').innerHTML = esc(R.code).replace(/(\/\/[^\n]*)|(&quot;.*?&quot;)|\b(contract|interface|function|constructor|event|receive|external|public|private|view|pure|payable|constant|immutable|indexed|returns|return|require|emit|if|for|revert|memory)\b|\b(address|uint256|bool|string|bytes)\b/g, (m, c, q, w, t) => `<span class="${c ? 'c' : q ? 'q' : w ? 'w' : 't'}">${m}</span>`);
+  const painted = esc(R.code).replace(/(\/\/[^\n]*)|(&quot;.*?&quot;)|\b(contract|interface|function|constructor|event|receive|external|public|private|view|pure|payable|constant|immutable|indexed|returns|return|require|emit|if|for|revert|memory)\b|\b(address|uint256|bool|string|bytes)\b/g, (m, c, q, w, t) => `<span class="${c ? 'c' : q ? 'q' : w ? 'w' : 't'}">${m}</span>`);
+  $('sol').innerHTML = painted.split('\n').map(l => `<span class="ln">${l || ' '}</span>`).join('');
   $('remix').href = 'https://remix.ethereum.org/#code=' + btoa(unescape(encodeURIComponent(R.code))).replace(/=+$/, '') + '&lang=en';
 }
 
@@ -179,7 +187,7 @@ function present(deal, lead) { // show what the checker made of a sentence
   $('deal').value = deal; read(); const r = R, q = r.issues.find(i => i.level === 'question'), bad = r.issues.filter(i => i.level === 'error');
   const made = invented(deal, said.join(' ')), odd = strangers(deal, said.join(' ')), notes = [...(odd.length ? [`You didn’t mention ${odd.join(' or ')}. Check who’s in this deal.`] : []), ...(swapped(deal, said.join(' ')) ? ['This deal has you in it, and you didn’t mention yourself. Check the names.'] : []), ...(made.length ? [`You didn’t say ${made.map(n => n.toLocaleString('en-US')).join(' or ')}. Check it’s what you meant.`] : []), ...r.issues.filter(i => i.level === 'assumed').map(i => i.text)];
   asked = ''; if (r.ok) own = null;
-  if (r.ok) bubble('ai ok', `${lead ? esc(lead) : 'Your smart contract is written.'}<q>${esc(r.readback)}</q>${notes.map(n => `<small>${esc(n)}</small>`).join('')}${chips([['Play it through', 'go', '.play'], ['See the code', 'go', '.code']])}`);
+  if (r.ok) bubble('ai ok', `${lead ? esc(lead) : 'Your smart contract is written.'}<q>${esc(r.readback)}</q>${notes.map(n => `<small>${esc(n)}</small>`).join('')}${chips([['Read the terms', 'go', '#terms'], ['Play it through', 'go', '.play'], ['See the code', 'go', '.code']])}`);
   else if (bad.length) bubble('ai er', `The checker won’t accept that yet: ${esc(bad[0].text)} ${own ? `Send that back to ${esc(own)} and it can fix it.${chips([['Copy that', 'tell', `aiAI’s checker refused it: ${bad.map(i => i.text).join(' ')} Use the exact wording from the instructions, and give me the whole deal again.`]])}` : 'Try saying it another way.'}`);
   else if (q) { asked = q.text; bubble('ai', `${lead ? esc(lead) + ' ' : ''}<b>${esc(q.text)}</b>${chips(q.fixes.map(f => [f.label, 'fix2', f.append]))}`); }
 }

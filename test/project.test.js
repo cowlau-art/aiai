@@ -5,21 +5,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { build, parse, restate, seconds, simulate, solidity } from '../src/index.js';
 import { at, chain, compileAll } from './chain.js';
-import { randomDeal, rng } from './random.js';
+import { randomDeal, randomProject, rng } from './random.js';
 import { strangers, swapped } from '../src/guard.js';
 import { trace } from '../src/trace.js';
 
-const GAMES = Number(process.env.GAMES || 40), SEED = Number(process.env.SEED || 3), RICH = 10n ** 30n, NAMES = ['Cara', 'Dev', 'the inspector', 'Elena', 'Kim', 'Lee', 'You'];
+const GAMES = Number(process.env.GAMES || 40), SEED = Number(process.env.SEED || 3), RICH = 10n ** 30n;
 const tokens = compileAll({ 't.sol': readFileSync(new URL('./contracts/Tokens.sol', import.meta.url), 'utf8') });
 const BIG = 'Ben pays Ana $20,000 when the foundation passes inspection, then $30,000 when the roof is on. Refund Ben after 180 days. 2 of Cara, Dev and Elena approve. Each payment loses 5% for every week after 60 days, up to 20%. Hold back 10% of each payment for 30 days. Kim settles arguments.';
 
-function randomProject(r) {
-  let d; do d = randomDeal(r); while (d.kind !== 'escrow'); d = { ...d, kind: 'project', payer: r.pick(['Ben', 'You']), payee: 'Ana', approver: r.pick(['Zed', 'Ben']), milestones: d.milestones.slice(0, 3), refundAfter: { n: r.int(5, 20), unit: 'day' } };
-  const pick = NAMES.filter(x => x !== d.payer).sort(() => r.f() - .5), maybe = (k, f) => { if (r.f() < .6) d[k] = f(); };
-  maybe('votes', () => { const n = r.int(2, 4); return { need: r.int(1, n), who: pick.slice(0, n) }; }); if (d.votes) delete d.approver;
-  maybe('late', () => { const rate = r.int(1, 4000); return { rate, every: { n: 1, unit: r.pick(['day', 'week']) }, after: { n: r.int(1, 4), unit: 'day' }, max: r.int(rate, 10000) }; });
-  maybe('weather', () => ({ max: r.int(1, 6) })); maybe('cost', () => ({ thing: r.pick(['steel', 'lumber']), over: r.int(0, 2000), max: r.int(1, 3000) })); maybe('hold', () => ({ part: r.int(1, 5000), for: { n: r.int(1, 3), unit: 'day' } })); maybe('judge', () => r.pick(NAMES.filter(x => x !== d.payer))); if (!d.votes && !d.late && !d.hold) d.judge ??= 'Kim'; return d;
-}
 const sorted = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
 test('2,000 random projects survive being written out and read back', () => { const r = rng(SEED); for (let i = 0; i < 2000; i++) { const d = randomProject(r), p = parse(restate(d)); assert.ok(p.ok, restate(d) + JSON.stringify(p.issues)); assert.equal(sorted(p.deal), sorted(d)); } });
 test('clauses that don’t make sense are refused', () => {

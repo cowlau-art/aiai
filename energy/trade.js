@@ -1,8 +1,9 @@
 // The deal at the top of the page: the AI or the switches write it, and then a year of real hours runs through it.
 import { setup, unwrap } from '../src/handoff.js';
+import { wire } from '../src/terms.js';
 import { ENERGY } from '../src/prompt.js';
 import { invented } from '../src/guard.js';
-import { CLAUSES, agreement, decisions, parse, restate, solidity, usd as dollars } from './agreement.js';
+import { CLAUSES, agreement, decisions, parse, restate, sheet, solidity, usd as dollars } from './agreement.js';
 import { clock } from './model.js';
 import { HOURS, START, load, local, say } from './year.js';
 
@@ -47,6 +48,8 @@ function world(d) {
 }
 
 /* ---- the deal */
+let drawSheet; // the term sheet, redrawn whenever the deal changes
+function showCode(fn) { const e = [...$('live').children], at = e.findIndex(x => x.textContent.startsWith(`    function ${fn}(`)); e.forEach(x => x.classList.remove('hit')); if (at < 0) return; const to = e.findIndex((x, i) => i > at && x.textContent === '    }'); let top = at; while (/^ {4}\/\//.test(e[top - 1].textContent)) top--; for (let i = top; i <= to; i++) e[i].classList.add('hit'); $('live').previousElementSibling.previousElementSibling.scrollIntoView(); $('live').scrollTop = e[top].offsetTop - e[0].offsetTop - 20; $('live').focus({ preventScroll: true }); }
 function setDeal(d) {
   const o = {}; for (const c of CLAUSES) if (c.id in d) o[c.id] = d[c.id]; deal = o; code = solidity(deal);
   $('clauses').innerHTML = CLAUSES.map(c => { const on = c.id in deal, u = on ? deal[c.id] : usual(deal)[c.id]; return NEED.includes(c.id) ? `<label class="fix"><input type="checkbox" checked disabled aria-label="${c.name}"><span>${esc(c.say(u))}</span><span class="l">${c.law}</span></label>` : `<label class="${on ? '' : 'off'}"><input type="checkbox" data-c="${c.id}" ${on ? 'checked' : ''}><span>${esc(c.say(u))}</span><span class="l">${c.law}</span></label>`; }).join('');
@@ -54,6 +57,7 @@ function setDeal(d) {
   $('count').innerHTML = `<p><b>${Object.keys(deal).length}</b>terms</p><p><b>${decisions(code.code)}</b>decisions in the code</p><p><b>${code.code.split('\n').length - 1}</b>lines</p>`;
   const paint = t => esc(t).replace(/(\/\/.*)|(&quot;.*?&quot;)|\b(contract|interface|struct|enum|function|constructor|event|external|public|private|view|constant|immutable|indexed|returns|return|require|emit|if|else|for|try|catch|storage|memory)\b|\b(address|uint256|int256|bool|bytes)\b/g, (m, c, q, w) => `<span class="${c ? 'c' : q ? 'q' : w ? 'w' : 't'}">${m}</span>`);
   $('live').innerHTML = code.lines.map(l => `<div data-l="${l.clause}" class="${l.clause && !NEED.includes(l.clause) ? 'own' : ''}">${paint(l.text) || ' '}</div>`).join('');
+  drawSheet ??= wire($('sheet'), { get: () => sheet(deal), show: showCode }); drawSheet();
   $('remix2').href = 'https://remix.ethereum.org/#code=' + btoa(unescape(encodeURIComponent(code.code))).replace(/=+$/, '') + '&lang=en';
   scan = world(deal); while (scan.step()); restart(); // a silent run finds the moments worth jumping to
 }
@@ -123,7 +127,7 @@ const bubble = (cls, html) => { const e = document.createElement('div'); e.class
 function present(text, lead) {
   const r = parse(text), bad = r.issues.find(i => i.level === 'error'), q = r.issues.find(i => i.level === 'question'), made = invented(text, said.join(' ')); asked = '';
   if (r.ok) { const old = restate(deal); draft = ''; setDeal(r.deal); const fresh = CLAUSES.filter(c => c.id in deal && !old.includes(c.say(deal[c.id]))).map(c => c.say(deal[c.id]));
-    bubble('ai ok', `${esc(lead || 'It’s in the contract.')}${fresh.length ? `<q>${esc(fresh.join(' '))}</q>` : ''}${made.length ? `<small>You didn’t say ${made.map(n0).join(' or ')}. Check it’s what you meant.</small>` : ''}${chips([['Watch it run', 'go', '#run'], ['See the code', 'go', '#live']])}`); }
+    bubble('ai ok', `${esc(lead || 'It’s in the contract.')}${fresh.length ? `<q>${esc(fresh.join(' '))}</q>` : ''}${made.length ? `<small>You didn’t say ${made.map(n0).join(' or ')}. Check it’s what you meant.</small>` : ''}${chips([['Read the terms', 'go', '#terms'], ['Watch it run', 'go', '#run'], ['See the code', 'go', '#live']])}`); }
   else if (bad) bubble('ai er', `The checker won’t accept that yet: ${esc(bad.text)} Try saying it another way.`);
   else { draft = text; asked = q.text; bubble('ai', `${lead ? esc(lead) + ' ' : ''}<b>${esc(q.text)}</b>${chips(q.fixes.map(f => [f.label, 'fix', f.append]))}`); }
 }

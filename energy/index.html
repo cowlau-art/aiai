@@ -12,10 +12,10 @@
 <meta name="theme-color" content="#0d2440">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Darker+Grotesque:wght@900&family=IBM+Plex+Mono:wght@400;600&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="energy.css">
+<link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="energy.css"><link rel="stylesheet" href="../src/sheet.css">
 </head>
 <body>
-<header><div class="in"><a class="logo" href="../">aiAI</a><nav><a href="#yours">Your deal</a><a href="#run">Watch it run</a><a href="#year">The year</a><a href="#trade">Trade</a><a href="#hedge">Hedge</a><a href="#match">Match</a><a href="#flex">Flex</a><a href="#code">Code</a></nav></div></header>
+<header><div class="in"><a class="logo" href="../">aiAI</a><nav><a href="#yours">Your deal</a><a href="#terms">Terms</a><a href="#run">Watch it run</a><a href="#year">The year</a><a href="#trade">Trade</a><a href="#hedge">Hedge</a><a href="#match">Match</a><a href="#flex">Flex</a><a href="#code">Code</a></nav></div></header>
 <main>
 <section id="yours"><div class="in">
   <h1>Trade energy with AI</h1>
@@ -26,6 +26,11 @@
     <div class="terms"><div class="count" id="count" aria-live="polite"></div><div id="clauses"></div><button id="lawyers">Send in the lawyers</button></div>
   </div>
   <p class="hint">The AI writes the terms. It doesn’t pick trades or predict prices, and a strict checker has to accept every sentence. Here, 100 MW means a farm that averages 100 MW over the year.</p>
+</div></section>
+
+<section id="terms"><div class="in">
+  <div class="hd"><h2>The term sheet</h2><p>The whole deal in plain words, and what fulfills or breaks it.</p></div>
+  <div id="sheet"></div>
 </div></section>
 
 <section id="run"><div class="in">

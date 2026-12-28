@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { CLAUSES, agreement, decisions, needsJudge, parse, restate, solidity } from '../energy/agreement.js';
 import { clock } from '../energy/model.js';
 import { at, chain, compileAll } from './chain.js';
-import { rng } from './random.js';
+import { randomAgreement, rng } from './random.js';
 
 const GAMES = Number(process.env.GAMES || 30), SEED = Number(process.env.SEED || 5), H = 490000, RICH = 10n ** 30n;
 const tokens = compileAll({ 't.sol': readFileSync(new URL('./contracts/Tokens.sol', import.meta.url), 'utf8') });
@@ -18,11 +18,6 @@ contract F { mapping(uint256 => mapping(uint256 => int256)) v; mapping(uint256 =
 const PLAIN = 'Buy 100 MW of wind for 12 months. The price is fixed at $40. Each side leaves $500,000, and tops up within 3 days if it falls below $250,000.';
 const FULL = 'Buy 100 MW of wind for 12 months. The price stays between $30 and $50. Nobody pays when the market price is below $0. The farm never pays more than $100 per MWh. Only the first 250 MWh each hour count. The farm promises 60,000 MWh a month, or pays $20 for each MWh short, up to $500,000 in total. Storms don’t count if the judge agrees. Either side can dispute a bill for 10 days, and the judge decides. If a price is missing for 5 days, that hour doesn’t count. Either side can leave with 30 days’ notice and a $200,000 fee. Each side leaves $500,000, and tops up within 3 days if it falls below $250,000.';
 
-export function randomAgreement(r) {
-  const c = (lo, hi) => r.int(lo, hi) * r.pick([1, 100]), low = c(0, 60), d = { size: { mw: r.int(1, 1000), fuel: r.pick(['wind', 'solar']), months: r.int(1, 4) }, price: r.f() < .5 ? { low, high: low } : { low, high: low + c(0, 40) } }, maybe = (k, f) => { if (r.f() < .55) d[k] = f(); };
-  maybe('stop', () => c(0, 50)); maybe('cap', () => c(1, 100)); maybe('most', () => r.int(1, 40)); maybe('promise', () => ({ mwh: r.int(1, 200), rate: c(1, 90), cap: c(1, 9000) })); maybe('storm', () => true); maybe('dispute', () => r.int(1, 3)); maybe('missing', () => r.int(1, 2)); maybe('exit', () => ({ days: 1, fee: c(0, 5000) }));
-  const amount = r.int(2, 900000) * r.pick([1, 10, 100]); d.margin = { amount, days: r.int(1, 2), min: r.int(1, amount) }; return d;
-}
 
 test('2,000 random agreements survive being written out and read back', () => {
   const r = rng(SEED), key = d => JSON.stringify(CLAUSES.map(c => d[c.id] ?? null)); for (let i = 0; i < 2000; i++) { const d = randomAgreement(r), p = parse(restate(d)); assert.ok(p.ok, restate(d) + JSON.stringify(p.issues)); assert.equal(key(p.deal), key(d)); }
