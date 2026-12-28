@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { build, parse, restate, seconds, simulate, solidity } from '../src/index.js';
 import { at, chain, compileAll } from './chain.js';
 import { randomDeal, rng } from './random.js';
+import { swapped } from '../src/guard.js';
 import { trace } from '../src/trace.js';
 
 const GAMES = Number(process.env.GAMES || 40), SEED = Number(process.env.SEED || 3), RICH = 10n ** 30n, NAMES = ['Cara', 'Dev', 'the inspector', 'Elena', 'Kim', 'Lee', 'You'];
@@ -68,4 +69,7 @@ test('the line-by-line picture points at the line that refused', () => {
     const moves = { fund: () => sim.fund(r.pick([d.payer, 'Zed'])), approve: () => sim.approve(r.pick([...(sim.voters || [d.approver]), 'Zed']), r.int(0, (d.milestones?.length || 1) - (r.f() < .9 ? 1 : 0))), refund: () => sim.refund(d.payer), claim: () => sim.claim(d.payee), cancel: () => sim.cancel(d.payer), release: () => sim.release(0), withdraw: () => sim.withdraw(r.pick([d.payer, d.payee])), freeze: () => sim.freeze(d.payer), rule: () => sim.rule(d.judge, 0n), unfreeze: () => sim.unfreeze(), releaseHeld: () => sim.releaseHeld(0) };
     for (const [fn, go] of [...Object.entries(moves), ...Object.entries(moves)]) { if (!sim[fn] || !code.includes(`function ${fn}(`)) continue; if (sim.wait && r.f() < .2) sim.wait(r.int(1, 5) * 86400); const x = go(), rows = trace(code, fn, x), bad = rows.filter(y => y.state === 'no'); assert.equal(bad.length, x.ok ? 0 : 1, `${fn} ${x.why}\n${restate(d)}`); if (!x.ok) assert.ok(rows.at(-1) === bad[0] || rows.at(-1).state === 'skipped'); for (const y of rows) { assert.equal(code.split('\n')[y.line - 1].trim(), y.code); if (y.why) assert.notEqual(y.text, y.why, y.why); } kinds[fn + x.ok] = 1; } }
   assert.ok(Object.keys(kinds).length > 18, Object.keys(kinds).join());
+});
+test('you’re warned if the AI puts you in someone else’s deal', () => {
+  assert.equal(swapped('Ben pays me $5 when done.', 'ben is paying ana 5 bucks when done'), true); assert.equal(swapped('Ben pays Ana $5 when done.', 'ben is paying ana 5 bucks'), false); assert.equal(swapped('The client pays me $5 when done.', 'my client owes 5 when done'), false); assert.equal(swapped('I pay Ana $5.', 'im paying ana 5'), false);
 });

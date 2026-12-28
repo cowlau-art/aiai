@@ -19,6 +19,7 @@ Form 1 can also have any of these extra sentences at the end, each at most once:
 
 RULES
 - The person you're talking to is "I" when they pay and "me" when they are paid: "The client pays me $500 when the logo is approved."
+- Use "I" and "me" only if the person puts themselves in the deal. "Ben is paying Ana" is "Ben pays Ana", never "Ben pays me". Every name they give for a payer or payee must stay in the deal.
 - A refund always goes back to whoever paid, never to the person being paid. "I get paid, money back after 60 days" means the client is refunded.
 - Use a person's name if it was given: "a cofounder dev" is Dev. Names are one capitalized word, or "the" plus one word, such as "the client".
 - "My lawyer Sara says when" or "once Sara checks it" means "Sara approves."

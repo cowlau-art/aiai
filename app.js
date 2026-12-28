@@ -1,4 +1,4 @@
-import { invented } from './src/guard.js';
+import { invented, swapped } from './src/guard.js';
 import { applyFix, build, restate, sayDuration, sayMoney, seconds, simulate } from './src/index.js';
 import { trace } from './src/trace.js';
 
@@ -144,7 +144,7 @@ const bubble = (cls, html) => { const d = document.createElement('div'); d.class
 const chips = list => `<div class="fx">${list.map(([t, k, v]) => `<button type="button" data-${k}="${esc(v)}">${esc(t)}</button>`).join('')}</div>`;
 function present(deal, lead) { // show what the checker made of a sentence
   $('deal').value = deal; read(); const r = R, q = r.issues.find(i => i.level === 'question'), bad = r.issues.filter(i => i.level === 'error');
-  const made = invented(deal, said.join(' ')), notes = [...(made.length ? [`I worked out ${made.map(n => n.toLocaleString('en-US')).join(' and ')} myself. Check it’s what you meant.`] : []), ...r.issues.filter(i => i.level === 'assumed').map(i => i.text)];
+  const made = invented(deal, said.join(' ')), notes = [...(swapped(deal, said.join(' ')) ? ['This deal has you in it, and you didn’t mention yourself. Check the names.'] : []), ...(made.length ? [`I worked out ${made.map(n => n.toLocaleString('en-US')).join(' and ')} myself. Check it’s what you meant.`] : []), ...r.issues.filter(i => i.level === 'assumed').map(i => i.text)];
   asked = '';
   if (r.ok) bubble('ai ok', `${lead ? esc(lead) : 'Your smart contract is written.'}<q>${esc(r.readback)}</q>${notes.map(n => `<small>${esc(n)}</small>`).join('')}${chips([['Play it through', 'go', '.play'], ['See the code', 'go', '.code']])}`);
   else if (bad.length) bubble('ai er', `The checker won’t accept that yet: ${esc(bad[0].text)} Try saying it another way.`);

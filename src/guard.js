@@ -9,3 +9,5 @@ export function numbers(text) {
   return out;
 }
 export const invented = (deal, said) => { const s = numbers(said); return [...numbers(deal)].filter(n => n !== 1 && !s.has(n)); };
+// Catches people the AI put in or left out: a deal between two other people mustn't quietly become one with "you" in it.
+export const swapped = (deal, said) => /\b(?:me|I|You)\b/.test(deal) && !/\b(?:i|me|my|mine|we|us|our|im|i['’]m|i['’]ll|i['’]ve|myself|you|your)\b/i.test(said);
