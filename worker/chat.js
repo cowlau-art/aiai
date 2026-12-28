@@ -5,11 +5,11 @@ const MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.1-8b-instruct
 // Every line here is a deal the checker accepts. test/examples.test.js makes sure of it.
 export const FORMS = {
   'Insurance that pays when a number crosses a line. Chainlink reports the number': 'The insurer covers me for $500. I pay $25 for it. Pay out if the flight delay is above 120 minutes. Cover ends after 7 days.',
-  'A delivery, with an optional temperature rule. Chainlink reports it': 'The shop pays Ana $10,000 when Chainlink reports the delivery. Each hour above 8 degrees takes off 5%, up to 50%. Refund the shop after 30 days.',
+  'A delivery, with an optional temperature rule. Chainlink reports it': 'I pay Ana $10,000 when Chainlink reports the delivery. Each hour above 8 degrees takes off 5%, up to 50%. Refund me after 30 days.',
   'Priced in dollars, paid in ETH at Chainlink’s price': 'Ben pays Ana $2,000 in ETH when the site is live. Ben approves. Ben leaves 2 ETH. Refund Ben after 60 days.',
   'A loan against ETH': 'I borrow $1,000 from Ana and leave 1 ETH. I pay back $1,100 within 30 days. Ana can take the ETH if it’s worth less than $1,300.',
-  'A swap pool (always ETH and dollars)': 'Ana opens a pool with 10 ETH and $30,000. Each trade pays 0.3%.',
-  'Tickets or collectibles. The last two sentences are optional': 'The venue sells 500 tickets called Cow Night for $40 each. The band gets 10% of every resale. Nobody can resell for more than $60.',
+  'A swap pool (always ETH and dollars)': 'I open a pool with 10 ETH and $30,000. Each trade pays 0.3%.',
+  'Tickets or collectibles. The last two sentences are optional': 'I sell 500 tickets called Cow Night for $40 each. I get 10% of every resale. Nobody can resell for more than $60.',
   'A coin with a fixed supply. The middle sentence is an optional airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. Ben, Cara and Dev can each claim 5,000 within 30 days. Ana gets the rest.',
   'A coin with no airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. I get the coins.',
   'A group fund that votes by money. The last sentence is optional': 'Ben, Cara and I pool our money. A payment passes when more than 50% of the money says yes within 7 days. Anyone can leave with their share.',
