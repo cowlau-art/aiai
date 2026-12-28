@@ -68,7 +68,7 @@ Answer with one JSON object and nothing else: {"deal":"<all the sentences, or em
 const text = r => typeof r === 'string' ? r : r?.choices?.[0]?.message?.content ?? (typeof r?.response === 'object' ? JSON.stringify(r.response) : r?.response) ?? '';
 export function readAnswer(raw) {
   const s = String(raw), a = s.lastIndexOf('{"deal"') >= 0 ? s.lastIndexOf('{"deal"') : s.indexOf('{'), b = s.lastIndexOf('}');
-  try { const o = JSON.parse(s.slice(a, b + 1)); return { deal: String(o.deal || '').slice(0, 2000), reply: String(o.reply || '').slice(0, 600) }; } catch { return null; }
+  try { const o = JSON.parse(s.slice(a, b + 1)); return { deal: String(o.deal || '').replace(/\b(Refund|pays) I\b/g, '$1 me').slice(0, 2000), reply: String(o.reply || '').slice(0, 600) }; } catch { return null; }
 }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
 const slow = ms => new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms));
