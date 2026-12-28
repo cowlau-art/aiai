@@ -1,5 +1,6 @@
 // The AI half of aiAI. A language model turns everyday words into one strict sentence, and that's all it's allowed to do.
 // It never writes Solidity and never decides what is valid: src/parse.js reads its sentence and can refuse it.
+import { parse } from '../src/parse.js';
 import { invented, strangers, swapped } from '../src/guard.js';
 const MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/meta/llama-3.1-8b-instruct-fp8-fast'];
 
@@ -117,8 +118,8 @@ export async function chat(request, env) {
   // Anything in the deal the person never said goes back once, before they see it.
   const heard = [message, b.deal, b.asked, talk].filter(Boolean).join(' '), user = messages[1].content;
   const check = async (out, again) => {
-    if (!out?.deal || b.about === 'energy') return out; const odd = [...invented(out.deal, heard).map(String), ...strangers(out.deal, heard), ...(swapped(out.deal, heard) ? ['yourself, as "me" or "I"'] : [])]; if (!odd.length) return out;
-    const next = await again(`${user}\n\nYou answered: ${JSON.stringify(out)}\nBut they never said ${odd.join(', ')}. If you worked a number out from theirs, such as hours into minutes or half of a total, keep it. If it came from an example, use what they actually said, or leave that sentence out. Answer again with the same kind of JSON.`).catch(() => null); return next?.deal && invented(next.deal, heard).length + strangers(next.deal, heard).length <= odd.length ? next : out;
+    if (!out?.deal || b.about === 'energy') return out; const odd = [...invented(out.deal, heard).map(String), ...strangers(out.deal, heard), ...(swapped(out.deal, heard) ? ['yourself, as "me" or "I"'] : [])]; const refused = d => parse(d).issues.filter(i => i.level === 'error').map(i => i.text), bad = refused(out.deal); if (!odd.length && !bad.length) return out;
+    const next = await again(`${user}\n\nYou answered: ${JSON.stringify(out)}${bad.length ? `\nThe checker refused it: ${bad.slice(0, 3).join(' ')} Use the exact wording of the forms.` : ''}${odd.length ? `\nThey never said ${odd.join(', ')}.` : ''} If you worked a number out from theirs, such as hours into minutes or half of a total, keep it. If it came from an example, use what they actually said, or leave that sentence out. Answer again with the same kind of JSON.`).catch(() => null); return next?.deal && refused(next.deal).length <= bad.length && invented(next.deal, heard).length + strangers(next.deal, heard).length <= odd.length ? next : out;
   };
   if (env.ANTHROPIC_API_KEY) try { const go = async c => readAnswer(await Promise.race([claude(env, messages[0].content, c), slow(25000)])), out = await check(await go(user), go); if (out && (out.deal || out.reply)) return json({ ...out, by: 'Claude' }); } catch (e) { console.log('claude', String(e).slice(0, 200)); }
   for (const model of MODELS) {
