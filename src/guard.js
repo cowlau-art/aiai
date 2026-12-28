@@ -11,3 +11,11 @@ export function numbers(text) {
 export const invented = (deal, said) => { const s = numbers(said); return [...numbers(deal)].filter(n => n !== 1 && !s.has(n)); };
 // Catches people the AI put in or left out: a deal between two other people mustn't quietly become one with "you" in it.
 export const swapped = (deal, said) => /\b(?:me|I|You)\b/.test(deal) && !/\b(?:i|me|my|mine|we|us|our|im|i['’]m|i['’]ll|i['’]ve|myself|you|your)\b/i.test(said);
+// People in the deal who never came up. The AI sometimes borrows a name from its examples.
+const ROLE = new Set(['insurer', 'flight', 'rain', 'wind', 'eth', 'deadlines', 'extra', 'rest', 'coins', 'money', 'delivery', 'vote', 'refund']), START = /^(?:Pay|Refund|Hold|Each|And|Then|If|Split|Make|Cover|Bigger|They|Nobody|Anyone|My|A|I|You|The|Vest|Chainlink|ETH|USDC|Send|Give|It|Release)$/;
+export function strangers(deal, said) {
+  const s = said.toLowerCase(), out = new Set(), text = deal.replace(/called [^.]*? (?=for|with)/g, '').replace(/symbol [A-Z]+/g, '');
+  for (const m of text.matchAll(/\b([A-Z][a-z]+)\b(?=(?:’s|'s)? (?:pays?|approves?|can|gets?|covers?|sells?|borrows?|leaves?|opens?|settles?|and|when|for|after|\$|\d)|,)/g)) if (!START.test(m[1]) && !s.includes(m[1].toLowerCase())) out.add(m[1]);
+  for (const m of text.matchAll(/\b[Tt]he ([a-z]+) (?:pays?|approves?|gets?|covers?|sells?|borrows?|leaves?|settles?)\b/g)) if (!ROLE.has(m[1]) && !s.includes(m[1])) out.add('the ' + m[1]);
+  return [...out];
+}

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { build, parse, restate, seconds, simulate, solidity } from '../src/index.js';
 import { at, chain, compileAll } from './chain.js';
 import { randomDeal, rng } from './random.js';
-import { swapped } from '../src/guard.js';
+import { strangers, swapped } from '../src/guard.js';
 import { trace } from '../src/trace.js';
 
 const GAMES = Number(process.env.GAMES || 40), SEED = Number(process.env.SEED || 3), RICH = 10n ** 30n, NAMES = ['Cara', 'Dev', 'the inspector', 'Elena', 'Kim', 'Lee', 'You'];
@@ -81,4 +81,7 @@ test('edges: weather moves the dates, and a price rise is paid from the reserve'
   await w.report(3, 1000); assert.equal(await w.c.view(w.k, 'extraPart'), 0n); await w.report(3, 1001); assert.equal(await w.c.view(w.k, 'extraPart'), 1n); await w.report(3, 1300); for (const n of ['Cara', 'Dev']) await w.act(n, sim.approve(n, 0), n, 'approve', [0]);
   assert.equal(S.owed.Ana, 20600n * D * 9n / 10n); assert.equal(S.owed.Ben, 400n * D); await w.check(); assert.equal((await w.report(3, 5, 'Ben')).why, 'only Chainlink'); await w.report(3, 5, 'Chainlink', '0x' + '11'.repeat(42) + at(5).slice(2)); await w.report(3, 9000); assert.equal(await w.c.view(w.k, 'extraPart'), 500n);
   w.go(190 * 86400 - 63 * 86400 - 2); assert.equal((await w.act('early', sim.refund('Ben'), 'Ben', 'refund')).why, 'too early'); w.go(1); await w.act('refund', sim.refund('Ben'), 'Ben', 'refund'); assert.equal(S.owed.Ben, 400n * D + 31500n * D); await w.check();
+});
+test('you’re warned about people you never mentioned', () => {
+  for (const [deal, said, want] of [['Ana, Ben and Cara pool their money.', 'me, ben and cara', ['Ana']], ['The venue sells 100 tickets called Cow Night for $20 each. I get 10% of every resale.', 'sell 100 tickets', ['the venue']], ['The insurer covers me for $500. I pay $25 for it. Pay out if the flight delay is above 120 minutes. Cover ends after 7 days.', 'my flight', []], ['Ben pays Ana $2,000 in ETH when the site is live. Refund Ben after 60 days.', 'ben pays ana', []], ['Make 100 coins called Moo Money with the symbol MOO. I get the coins.', 'a coin', []], ['The client pays me $5 when the logo is done. The client approves.', 'my client', []]]) assert.deepEqual(strangers(deal, said), want, deal);
 });

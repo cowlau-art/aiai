@@ -16,6 +16,7 @@
 {"say":"make me a coin called moo money, symbol MOO, a million of them, all mine","want":{"kind":"coin","supply":1000000,"symbol":"MOO"}}
 {"say":"pay me $500 if my flight is more than 2 hours late, i'll pay 25 for it, good for a week","want":{"kind":"cover","amount":"500000000","premium":"25000000","op":"above","limit":"12000"}}
 {"say":"ana lends me $1,000 and i leave 1 eth. i pay back 1,100 in 30 days. she can take the eth if it drops under 1300","want":{"kind":"loan","borrower":"You","lender":"Ana","owes":"1100000000","floor":"1300000000"}}
-{"say":"me, ben and cara put our money together and need over half the money to agree within a week to spend it","want":{"kind":"club","need":5000}}
+{"say":"me, ben and cara put our money together and need over half the money to agree within a week to spend it","want":{"kind":"club","need":5000,"members":["Ben","Cara","You"]}}
 {"say":"ben pays ana 2 grand worth of eth once the site is live. ben locks up 2 eth. back to ben after 60 days","want":{"kind":"priced","payer":"Ben","payee":"Ana","amount":"2000000000"}}
-{"say":"sell 100 tickets to cow night at 20 bucks, i get 10% when people resell","want":{"kind":"tickets","count":100,"price":"20000000","cut":1000}}
+{"say":"sell 100 tickets to cow night at 20 bucks, i get 10% when people resell","want":{"kind":"tickets","seller":"You","count":100,"price":"20000000","cut":1000}}
+{"say":"a truck of lettuce, 8k to the farm when it gets here, 4% off for each hour over 5 degrees, max 40%, refund me after 10 days","want":{"kind":"delivery","buyer":"You","amount":"8000000000"}}

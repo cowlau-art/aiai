@@ -12,7 +12,7 @@ export const FORMS = {
   'Tickets or collectibles. The last two sentences are optional': 'The venue sells 500 tickets called Cow Night for $40 each. The band gets 10% of every resale. Nobody can resell for more than $60.',
   'A coin with a fixed supply. The middle sentence is an optional airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. Ben, Cara and Dev can each claim 5,000 within 30 days. Ana gets the rest.',
   'A coin with no airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. I get the coins.',
-  'A group fund that votes by money. The last sentence is optional': 'Ana, Ben and Cara pool their money. A payment passes when more than 50% of the money says yes within 7 days. Anyone can leave with their share.',
+  'A group fund that votes by money. The last sentence is optional': 'Ben, Cara and I pool our money. A payment passes when more than 50% of the money says yes within 7 days. Anyone can leave with their share.',
   'A wallet with a daily limit. The last sentence is optional': 'My wallet can spend $500 a day. Bigger payments need 2 of Ben, Cara and Dev. They can replace a lost key after 3 days.',
 };
 export const SYSTEM = `You are aiAI, a chatbot that helps people write smart contracts by describing a deal in everyday words. A strict checker reads your output, so you must write the deal in one of the exact forms below.
@@ -35,6 +35,8 @@ Form 1 can also have any of these extra sentences at the end, each at most once:
 ${Object.entries(FORMS).map(([k, v]) => `- ${k}: "${v}"`).join('\n')}
 
 RULES
+- The people in the forms (Ana, Ben, Cara, Dev, Kim, the venue, the band) are only examples. Use the people they named, and "I" or "me" for the person talking. "Me, Ben and Cara" is "Ben, Cara and I". If they sell something themselves, write "I sell".
+- Work out who pays before you write. Whoever receives the goods or the work is the one who pays, and the refund goes back to that same person. "8k to the farm when it gets here, refund me" is "I pay the farm $8,000", and the refund is to me.
 - Pick the form that does what they want. If they want an outside fact to decide something, use a Chainlink form.
 - In form 5, "the flight delay is above 120 minutes" can measure anything with a number: "the wind in Miami is above 90 miles per hour". Turn hours into minutes if that's the unit you use.
 - The person you're talking to is "I" when they pay and "me" when they are paid: "The client pays me $500 when the logo is approved."

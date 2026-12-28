@@ -138,7 +138,7 @@ Add a secret called `ANTHROPIC_API_KEY` to the Worker (`npx wrangler secret put 
 python3 evals/run.py
 ```
 
-Twenty-one requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
+Twenty-two requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
 
 ## Command line
 
