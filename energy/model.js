@@ -185,3 +185,29 @@ export function flex(clk, fd, t) {
     withdraw(me) { const x = S.credit[me] || 0n; if (x === 0n) return no('nothing due'); S.credit[me] = 0n; S.cash -= x; return yes({ amount: x }); } };
   return M;
 }
+
+// ChainlinkFeed.sol. o: { owner, series, wait, lowest, highest }. `other` answers for every other series.
+export function chainlinkFeed(clk, other, o) {
+  const P = new Map(), final = h => clk.t >= (h + 1) * 3600 + o.wait;
+  return { prices: P, isFinal: final,
+    onReport(from, owner, first, askedAt, values) {
+      if (from !== 'forwarder') return no('only the forwarder');
+      if (o.owner && owner !== o.owner) return no('not our workflow');
+      if (values.some(v => v < o.lowest || v > o.highest)) return no('price out of range');
+      const events = [];
+      values.forEach((v, i) => {
+        const h = first + i, p = P.get(h);
+        if (!p) { P.set(h, { value: v, askedAt }); events.push(['Priced', h, v]); }
+        else if (p.askedAt < askedAt) {
+          if (final(h)) { if (p.value !== v) events.push(['TooLate', h, v]); return; }
+          if (p.value !== v) events.push(['Corrected', h, p.value, v]);
+          p.value = v; p.askedAt = askedAt;
+        }
+      });
+      return yes({ events });
+    },
+    read(series, h) { if (series !== o.series) return other.read(series, h); const p = P.get(h); return p && final(h) ? yes({ value: p.value }) : no('not final'); } };
+}
+// What a Chainlink network does with its nodes' answers. It can lose up to a third of them, and it needs this many to match.
+export const quorum = n => { const f = Math.floor((n - 1) / 3); return Math.floor((n + f) / 2) + 1; };
+export function agree(answers) { const need = quorum(answers.length); return answers.find(a => answers.filter(b => b === a).length >= need) ?? null; }

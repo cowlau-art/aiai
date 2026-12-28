@@ -40,9 +40,9 @@ def download(query, start, end):
         try:
             with urllib.request.urlopen(url, timeout=120) as answer:
                 files = zipfile.ZipFile(io.BytesIO(answer.read()))
-            name = files.namelist()[0]
-            if name.endswith(".csv"):  # a refusal comes back as .xml
-                return files.read(name).decode()
+            text = files.read(files.namelist()[0]).decode()
+            if not text.lstrip().startswith("<"):  # a refusal comes back as XML, even in a file named .csv
+                return text
         except (urllib.error.URLError, zipfile.BadZipFile) as problem:
             print(f"retrying: {problem}", file=sys.stderr)
         time.sleep(wait)

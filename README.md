@@ -15,9 +15,29 @@ aiAI was a startup I co-founded in Berkeley and ran from 2019 to 2023: an AI cha
 
 > **Not audited.** Use a test network, and have the contract reviewed before it holds real money. This isn't legal advice.
 
-## The energy desk
+## Trade energy with AI
 
-**[Power a data center for a year](https://aiai.jameskaholau.com/energy/)** on real California prices, and play the contracts that settle it.
+**[Say the deal and watch it run](https://aiai.jameskaholau.com/energy/).** You describe a power deal in everyday words. The AI writes the terms, and they become a smart contract between you and a wind or solar farm. Then a year of real California prices runs through it, hour by hour: the grid publishes a price, Chainlink brings it in, the contract checks every rule, and money moves out of the collateral.
+
+It starts simple and gets as complicated as a real one. A price floor and ceiling, negative prices, a liability cap, an output guarantee with liquidated damages, storms, disputes, missing data, early exit and margin calls are each one sentence. The simple deal is about 190 lines of Solidity with 37 decisions in it. With every clause on, it's about 310 lines and 69 decisions. The rules are in [`agreement.js`](energy/agreement.js), which writes the contract and also plays it.
+
+### How the price gets in
+
+A contract can't look anything up, so bad data is the biggest risk in a deal like this.
+
+- [`power-price/`](energy/chainlink/power-price/) is a workflow for the **Chainlink Runtime Environment (CRE)**. Every node downloads the hourly day-ahead price from CAISO by itself, and they have to agree exactly before anything is written.
+- [`ChainlinkFeed`](energy/contracts/ChainlinkFeed.sol) is the contract that receives it. It only accepts reports from Chainlink's forwarder and from the right workflow owner, refuses prices outside set limits, and leaves time for corrections before a price becomes final. CAISO can correct a day-ahead price for three business days, and no number of honest nodes can fix a price that was wrong at the source.
+- [`PowerIndexFeed`](energy/contracts/PowerIndexFeed.sol) reads prices from [PowerIndex](https://github.com/wollbo/powerindex), Hilding Wollbo's 2026 Chainlink hackathon project, which put Nordic power prices on the Sepolia test network. This adapter is original code. PowerIndex's own code isn't copied here.
+
+**What has and hasn't run.** The workflow passes its tests on real CAISO files and compiles to the WebAssembly that Chainlink runs. It has not run on Chainlink's network yet, which needs an account. The website reads saved prices and shows how the Chainlink step works.
+
+```
+cd energy/chainlink/power-price
+bun install && bun test
+cd .. && cre login && cre workflow simulate power-price
+```
+
+### Behind it
 
 A 100 MW data center that buys solar equal to 100% of its yearly use covers only **45%** of its power hour by hour. Half solar and half wind gets to **71%**. That solar earned about $16 per MWh in a year when the average price was $30, because everyone's solar arrives at noon. Those numbers come from 8,760 hours of CAISO data, November 2025 to October 2026.
 
@@ -29,9 +49,9 @@ A 100 MW data center that buys solar equal to 100% of its yearly use covers only
 | [`FlexContract`](energy/contracts/FlexContract.sol) | Pays a site to use less when the grid is tight | A ten-day baseline on chain, and a demo of how to cheat it |
 | [`Feed`](energy/contracts/Feed.sol) | Brings prices and meter readings in from three reporters | One liar can't move it, and a final reading can't change |
 
-**How they're tested.** `energy/model.js` has the same rules in JavaScript. Random histories run through both the model and the compiled contract on an Ethereum virtual machine, and both must agree on every result, refusal and balance. The auction is also checked against brute force on 400 random books: exactly one price passes, and it trades the most power possible. The year model is checked against a separate Python calculation. Then I planted 26 bugs in the Solidity. The first version of the tests caught 19, so I added exact tests for the seven that got through. All 26 are caught now.
+**How they're tested.** `energy/model.js` has the same rules in JavaScript. Random histories run through both the model and the compiled contract on an Ethereum virtual machine, and both must agree on every result, refusal and balance. The auction is also checked against brute force on 400 random books: exactly one price passes, and it trades the most power possible. The year model is checked against a separate Python calculation. Then I planted 26 bugs in the Solidity. The first version of the tests caught 19, so I added exact tests for the seven that got through. All 26 are caught now. The AI-written agreement got 23 more. Five slipped through at first, and all 23 are caught now. The Chainlink contracts got 17, and 14 are caught. The other three are calendar changes that make no difference on any date tested, through 2160.
 
-**Known limits.** Two dishonest reporters out of three can set any price. If the reporters never agree, the money waits. Orders are visible before the auction closes. The auction doesn't take offers below zero. The baseline can be gamed. In the U.S., swaps and wholesale power sales are regulated, so a real one needs lawyers first.
+**Known limits.** Two dishonest reporters out of three can set any price. If the reporters never agree, the money waits. Orders are visible before the auction closes. The auction doesn't take offers below zero. The baseline can be gamed. An agreement's judge can be wrong, and a side can only lose the collateral it put in. In the U.S., swaps and wholesale power sales are regulated, so a real one needs lawyers first.
 
 To download the market data again: `python3 energy/fetch_caiso.py 2025-11-01 > energy/caiso.json`
 
@@ -40,6 +60,7 @@ To download the market data again: `python3 energy/fetch_caiso.py 2025-11-01 > e
 | Deal | Example |
 |---|---|
 | Escrow, up to 20 steps | `Ben pays Ana $2k once Cara signs off on the kitchen. Refund Ben after 6 months.` |
+| The same, with lawyers involved | `… 2 of Cara, Dev and Elena approve. Each payment loses 5% for every week after 60 days, up to 20%. Hold back 10% of each payment for 30 days. Kim settles arguments.` |
 | Scheduled payments | `Pay Ana $2,000 every month for 6 months. I can cancel anytime.` |
 | Vesting | `Vest 10,000 USDC to Ana over 4 years with a 1 year cliff.` |
 | Splits, up to 20 people | `Split every sale 60% to Ana, 30% to Ben and 10% to Cy.` |
@@ -64,6 +85,8 @@ sentence ─> parse.js ─> deal (plain JSON) ─┬─> restate.js   the deal i
 
 **The read-back comes from the structure**, not from what you typed, so it shows what the contract will do.
 
+**The picture comes from the code.** Press a button in the simulator and [`trace.js`](src/trace.js) reads the generated Solidity and shows every check that ran, in order, on its real line, up to the one that refused.
+
 ## How it's tested
 
 ```
@@ -75,7 +98,7 @@ npm test
 - **Round trip.** 2,000 random deals are written out in English and parsed back. Each must come back identical.
 - **Refusals.** Negations, second payees, exceptions, mixed currencies and time limits hidden in conditions must all be rejected.
 - **Hostile cases.** Text that tries to break out of a comment or string, a payee contract that calls back in while being paid, tokens that return nothing and tokens that return false.
-- **Do the tests catch bugs?** I planted eight bugs in the generated Solidity, one at a time. The first run caught seven and missed a cliff that was one second off, so there is now a test for that exact second.
+- **Do the tests catch bugs?** I planted eight bugs in the generated Solidity, one at a time. The first run caught seven and missed a cliff that was one second off, so there is now a test for that exact second. The votes, penalties, holdbacks and judge got 15 more. Fourteen are caught, two of them only after I added tests, and the last one doesn't change anything the contract does.
 
 ## What's in here
 
@@ -83,7 +106,7 @@ npm test
 |---|---|---|
 | `src/` | JavaScript | The checker, the simulator and the generator that writes the Solidity |
 | `contracts/` | Solidity | Five contracts it wrote, ready to read. A test fails if they stop matching the generator. |
-| `energy/` | Solidity, JavaScript, Python | The energy desk: five contracts, the same rules in JavaScript, the year model and the market data |
+| `energy/` | Solidity, JavaScript, Python | The AI-written agreement, seven fixed contracts, the Chainlink workflow, the same rules in JavaScript, the year model and the market data |
 | `worker/` | JavaScript | The chatbot endpoint |
 | `evals/` | Python | Grades the chatbot on everyday requests, through the same checker the app uses |
 | `test/` | JavaScript, Solidity | The tests above, and the misbehaving tokens they use |
@@ -94,7 +117,7 @@ npm test
 python3 evals/run.py
 ```
 
-Fourteen requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
+Sixteen requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
 
 ## Command line
 
@@ -115,8 +138,8 @@ No runtime dependencies. The dev dependencies are only for the tests.
 
 ## Limits
 
-- **One payer, one payee and one approver per deal**, except splits.
-- **The approver has the power.** A contract can't tell if a design is good. If the approver never approves, the money goes back on the refund date. There is no dispute process.
+- **One payer and one payee per deal**, except splits.
+- **The approver has the power.** A contract can't tell if a design is good. If the approver never approves, the money goes back on the refund date. You can name a vote or a judge instead, and then you're trusting them. A judge who doesn't answer in 30 days loses the say, and the deal carries on.
 - **Money is locked up front**, so a payee can count on it.
 - **Fixed calendar.** A month is 30 days, a quarter 90 and a year 365.
 - **Block time** can be nudged by a few seconds, which matters only for very short deals.

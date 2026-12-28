@@ -1,4 +1,4 @@
-import { auction, certificates, clock, feed, findPrice, flex, sums, swap } from './model.js';
+import { agree, auction, certificates, chainlinkFeed, clock, feed, findPrice, flex, sums, swap } from './model.js';
 import { HOURS, MONTHS, START, capture, load, local, say, year } from './year.js';
 
 const $ = id => document.getElementById(id), D = 1_000_000n, big = x => BigInt(Math.round(x * 1e6));
@@ -175,17 +175,32 @@ function drawFlex() {
 }
 $('drop').oninput = $('burn').oninput = drawFlex; drawFlex();
 
-/* Feed */
-$('reps').innerHTML = ['Reporter one', 'Reporter two', 'Reporter three'].map((n, i) => `<label>${n}<output id="r${i}"></output><input type="range" min="-50" max="300" step="5" value="45" data-r="${i}"></label>`).join('');
+/* Chainlink */
 function drawFeed() {
-  const v = [...document.querySelectorAll('[data-r]')].map(x => +x.value), clk = clock(10), f = feed(clk); v.forEach((x, i) => { f.report(i, 1, 9, BigInt(x)); $('r' + i).value = usd(x); });
-  const got = Number(f.read(1, 9).value), lies = v.filter(x => x !== 45).length, el = $('feedSay'); el.classList.toggle('bad', got !== 45);
-  el.textContent = !lies ? 'All three agree. The contract uses $45. Now make one of them lie.' : got === 45 ? (lies === 1 ? 'One is lying, and it makes no difference. The contract still uses $45. Try a second one.' : 'Two are lying in opposite directions, so the honest one is in the middle. The contract still uses $45.') : `${lies} are lying together, and it worked. The contract uses ${usd(got)}. That’s why who the reporters are matters as much as the code.`;
+  const bad = +$('lie').value, src = document.querySelector('[name=src]:checked').value, seen = src === 'ok' ? 45n : 450n, H = 1000, clk = clock(H + 1), f = chainlinkFeed(clk, feed(clk), { owner: 'us', series: 1, wait: 7 * 86400, lowest: -500n * D, highest: 5000n * D });
+  const day = n => { clk.t = (H + 1) * 3600 + n * 86400; }, ask = pub => { const got = agree([...Array(7 - bad).fill(pub), ...Array(bad).fill(300n)]); return got === null ? null : { got, r: f.onReport('forwarder', 'us', H, clk.t, [got * D]) }; };
+  $('oLie').value = bad; $('fnodes').innerHTML = Array.from({ length: 7 }, (_, i) => { const l = i >= 7 - bad; return `<i class="${l ? 'lie' : ''}">$${l ? 300 : seen}</i>`; }).join('');
+  const path = [], add = (t, x, c = '') => path.push(`<li class="${c}"><span>${t}</span><span>${x}</span></li>`), first = ask(seen);
+  add('That evening', first ? `${bad > 2 ? 'The liars' : `${7 - bad} nodes`} match on $${first.got}. The network signs it, and the contract saves it. It can still change for a week.` : `Only ${Math.max(7 - bad, bad)} match, and it takes 5. The network sends nothing.`, first && first.got !== 45n || !first ? 'no' : '');
+  if (src === 'soon') { day(1); const r = ask(45n); add('One day later', r ? (r.got === 45n ? 'CAISO corrects it. The network sends $45, and the contract replaces the old price.' : 'CAISO corrects it, but the liars still outvote everyone.') : 'CAISO corrects it, but the network still can’t agree.', r?.got === 45n ? '' : 'no'); }
+  day(7); const fin = f.read(1, H), x = fin.ok ? Number(fin.value / D) : null; add('Seven days later', fin.ok ? `The price is final at $${x}. Contracts pay on it.` : 'There’s still no price. Contracts wait, or skip the hour if the deal says so.', x === 45 ? '' : 'no');
+  if (src === 'late') { day(14); ask(45n); add('Two weeks later', fin.ok ? 'CAISO corrects it. It’s too late, because the money has moved.' : 'CAISO corrects it.', 'no'); }
+  $('fpath').innerHTML = path.join('');
+  $('feedSay').innerHTML = !fin.ok ? 'Too many nodes disagree, so nothing goes out. No price is safer than a wrong one.' : x === 300 ? '<b>You fooled it.</b> Five of seven working together can set any price. A real network makes that expensive by using many independent companies.' : x === 450 ? `<b>You fooled it${bad ? '' : ' without a single liar'}.</b> ${bad ? 'The honest nodes' : 'Every node'} faithfully reported a wrong number. Chainlink proves what was published. It can’t know what should have been.` : src === 'soon' ? 'The mistake was caught in time. That’s what the seven-day wait is for: CAISO has three business days to correct a day-ahead price.' : bad ? `${bad === 1 ? 'One liar changes' : 'Two liars change'} nothing. Try more.` : 'Everyone agrees. Now make some nodes lie, or let CAISO make a mistake.';
 }
-$('reps').oninput = drawFeed; drawFeed();
+$('lie').oninput = drawFeed; for (const r of document.getElementsByName('src')) r.onchange = drawFeed; drawFeed();
+const PI = { at: '0x215BffcdbAD4B09bdF2Dc63c375E6DeE81fEb907', ask: '0x73f621a8341ecdc4cbe19322cfce42e6308271880ed45d6b121043c7c9cbb0a73cda5362288103db2c19f37bd04b4a05f3c0e43ae5a380496d3d900b515ae8caba83934000000000000000000000000000000000000000000000000000000000' }; // commitments(index, "SE3", date)
+$('pi').onclick = async () => {
+  $('pi').disabled = true; $('piOut').textContent = 'Asking…'; const dates = [20260326, 20260327, 20260328, 20260329];
+  try {
+    const r = await (await fetch('https://ethereum-sepolia-rpc.publicnode.com', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(dates.map(d => ({ jsonrpc: '2.0', id: d, method: 'eth_call', params: [{ to: PI.at, data: PI.ask + d.toString(16).padStart(8, '0') }, 'latest'] }))) })).json();
+    $('piOut').innerHTML = '<table><tbody>' + dates.map(d => { const x = r.find(q => q.id === d).result.slice(2), when = parseInt(x.slice(192, 256), 16), v = Number(BigInt.asIntN(256, BigInt('0x' + x.slice(64, 128)))) / 1e6; return `<tr><td>March ${d % 100}, 2026</td><td class="r">${when ? `€${v.toFixed(2)} per MWh` : 'nothing published'}</td></tr>`; }).join('') + '</tbody></table><p>Stockholm’s average price for each day. It stopped after March 28, which is its own lesson: a feed is only as good as whoever keeps it running.</p>';
+  } catch { $('piOut').textContent = 'The test blockchain didn’t answer. Try again in a minute.'; }
+  $('pi').disabled = false;
+};
 
 /* Code */
-const FILES = ['PowerAuction', 'PowerSwap', 'HourlyCertificates', 'FlexContract', 'Feed', 'Base'], src = {};
+const FILES = ['PowerAuction', 'PowerSwap', 'HourlyCertificates', 'FlexContract', 'ChainlinkFeed', 'PowerIndexFeed', 'Feed', 'Base'], src = {};
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 async function show(f) {
   press($('ftabs'), [...$('ftabs').children].find(b => b.textContent === f + '.sol'));

@@ -1,8 +1,10 @@
 // The same rules as the Solidity, in JavaScript, so a deal can be played through before any code is deployed.
 // test/evm.test.js runs random histories through this and through the compiled contract and compares every step.
+import { simulateProject } from './project.js';
 import { seconds } from './units.js';
 
 export function simulate(d) {
+  if (d.kind === 'project') return simulateProject(d);
   const S = { now: 0, held: 0n, fundedAt: null, paid: {}, back: 0n, released: [], refunded: false, claimed: 0n, cancelledAt: null, received: 0n, out: [] };
   const fail = why => ({ ok: false, why }), good = (to, amount) => ({ ok: true, to, amount });
   const send = (to, amount) => { S.held -= amount; if (to === d.payer) S.back += amount; else S.paid[to] = (S.paid[to] || 0n) + amount; return good(to, amount); };
@@ -69,6 +71,6 @@ export function simulate(d) {
   return sim;
 }
 export function totalOf(d) {
-  if (d.kind === 'escrow') return d.milestones.reduce((a, s) => a + BigInt(s.amount), 0n);
+  if (d.milestones) return d.milestones.reduce((a, s) => a + BigInt(s.amount), 0n);
   return d.kind === 'installments' ? BigInt(d.amount) * BigInt(d.count) : d.kind === 'vesting' ? BigInt(d.total) : 0n;
 }

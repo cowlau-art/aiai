@@ -10,3 +10,8 @@ package.json
 package-lock.json
 wrangler.jsonc
 README.md
+energy/chainlink/power-price/fixtures
+energy/chainlink/power-price/node_modules
+energy/chainlink/power-price/*.json
+energy/chainlink/power-price/*.lock
+energy/chainlink/power-price/*.test.ts

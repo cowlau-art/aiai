@@ -1,0 +1,8 @@
+{
+  "schedule": "0 30 22 * * *",
+  "node": "TH_SP15_GEN-APND",
+  "daysBack": 7,
+  "chain": "ethereum-testnet-sepolia",
+  "feed": "0x0000000000000000000000000000000000000000",
+  "gasLimit": "8000000"
+}

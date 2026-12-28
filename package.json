@@ -5,7 +5,7 @@
   "type": "module",
   "main": "src/index.js",
   "bin": { "aiai": "src/cli.js" },
-  "scripts": { "test": "node --test", "examples": "node contracts/build.js",
+  "scripts": { "test": "node --test test/*.test.js", "examples": "node contracts/build.js",
     "start": "npx --yes serve ." },
   "keywords": ["smart-contracts", "solidity", "no-code", "escrow", "vesting", "natural-language", "simulator"],
   "author": "James Ka Ho Lau (https://jameskaholau.com)",

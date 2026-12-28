@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trading Energy With Smart Contracts: A Year of Power for a Data Center</title>
-<meta name="description" content="Buy a year of power for a 100 MW data center on real California prices. Play the smart contracts: an auction, a power purchase agreement, hourly clean energy certificates and demand response.">
+<title>Trade Energy With AI: Say the Deal, Watch the Smart Contract Run</title>
+<meta name="description" content="Say the power deal you want. The AI writes the smart contract, and a year of real California prices runs through it hour by hour, by way of Chainlink.">
 <link rel="canonical" href="https://aiai.jameskaholau.com/energy/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d2440'/%3E%3Crect x='7' y='9' width='18' height='6' rx='1' fill='%23ffe552'/%3E%3Crect x='7' y='18' width='11' height='5' rx='1' fill='%23bdebd6'/%3E%3C/svg%3E">
-<meta property="og:title" content="Trading energy with smart contracts"><meta property="og:description" content="Buy a year of power for a data center on real California prices, and play the contracts that settle it.">
+<meta property="og:title" content="Trade energy with AI"><meta property="og:description" content="Say the deal. The AI writes the smart contract. Watch a year of real prices run through it.">
 <meta property="og:type" content="website"><meta property="og:url" content="https://aiai.jameskaholau.com/energy/"><meta property="og:image" content="https://aiai.jameskaholau.com/energy/card.png"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d2440">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,11 +15,40 @@
 <link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="energy.css">
 </head>
 <body>
-<header><div class="in"><a class="logo" href="../">aiAI</a><nav><a href="#year">The year</a><a href="#trade">Trade</a><a href="#hedge">Hedge</a><a href="#match">Match</a><a href="#flex">Flex</a><a href="#code">Code</a></nav></div></header>
+<header><div class="in"><a class="logo" href="../">aiAI</a><nav><a href="#yours">Your deal</a><a href="#run">Watch it run</a><a href="#year">The year</a><a href="#trade">Trade</a><a href="#hedge">Hedge</a><a href="#match">Match</a><a href="#flex">Flex</a><a href="#code">Code</a></nav></div></header>
 <main>
+<section id="yours"><div class="in">
+  <h1>Trade energy with AI</h1>
+  <p class="lead">Say the deal you want in everyday words. The AI writes it as a smart contract. Then a year of real California prices runs through it, hour by hour, and you see who pays whom.</p>
+  <div class="two-up">
+    <div class="chat"><div id="talk" role="log" aria-live="polite" aria-label="Conversation"></div>
+      <form id="ask"><label class="vh" for="msg">Your message</label><textarea id="msg" rows="1" maxlength="600" placeholder="Say it how you’d text it"></textarea><button>Send</button></form></div>
+    <div class="terms"><div class="count" id="count" aria-live="polite"></div><div id="clauses"></div><button id="lawyers">Send in the lawyers</button></div>
+  </div>
+  <p class="hint">The AI writes the terms. It doesn’t pick trades or predict prices, and a strict checker has to accept every sentence. Here, 100 MW means a farm that averages 100 MW over the year.</p>
+</div></section>
+
+<section id="run"><div class="in">
+  <div class="hd"><h2>Watch it run</h2><p id="when"></p></div>
+  <div class="pipe" id="pipe">
+    <article id="st1"><h3>The grid</h3><p class="src">CAISO publishes the price. A meter counts the power.</p><div id="grid"></div></article>
+    <article id="st2"><h3>Chainlink</h3><p class="src">Seven nodes each look it up. Five have to match.</p><div class="nodes" id="nodes"></div><p id="link"></p></article>
+    <article id="st3"><h3>The contract</h3><p class="src">Checks every rule in the deal, in order.</p><ol id="rules"></ol></article>
+    <article id="st4"><h3>The money</h3><p class="src">Moves by itself, out of the collateral.</p><div id="money"></div></article>
+  </div>
+  <div class="tl"><canvas id="strip" width="720" height="70" role="img" aria-label="What each day was worth, to you above the line and to the farm below it"></canvas></div>
+  <div class="bar2"><button id="play">Play the year</button><button id="hour">One hour</button><button id="month">To the next bill</button><button id="again">Start over</button></div>
+  <div class="jump" id="jump"></div>
+  <div class="jump" id="trouble"></div>
+  <ol class="feedlog" id="runLog" aria-live="polite"></ol>
+  <div class="hd c2"><h3>The code it’s running</h3><div class="btns"><a id="remix2" target="_blank" rel="noopener">Open in Remix ↗</a></div></div>
+  <p class="fine">Highlighted lines are the ones that changed the result this hour. Not audited. The Chainlink part is a picture of how it works. This page reads the saved prices directly.</p>
+  <pre class="live" id="live" tabindex="0" aria-label="Solidity source"></pre>
+</div></section>
+
 <section id="year"><div class="in">
-  <h1>Power a data center for a year</h1>
-  <p class="lead">It uses 100 megawatts around the clock, about as much as 80,000 homes. Buy it clean power and see which hours you really cover. The prices, sunshine and wind are California’s own, from November 2025 to October 2026.</p>
+  <h2 class="big">How much of your year is really clean?</h2>
+  <p class="lead">Now step back. Your data center uses 100 megawatts around the clock, about as much as 80,000 homes. Buy clean power and see which hours you cover. The prices, sunshine and wind are California’s own, from November 2025 to October 2026.</p>
   <div class="desk">
     <div class="ctl">
       <label>Solar <output id="oSolar"></output><input id="solar" type="range" min="0" max="200" step="5" value="100"></label>
@@ -112,10 +141,17 @@
 </div></section>
 
 <section class="dm" id="feed"><div class="in">
-  <div class="hd"><h2>Who tells the contract the price?</h2><p>Feed.sol</p></div>
-  <p class="lead">A contract can’t read a meter or look up a price. Three reporters tell it, and it uses the middle answer. The real price this hour is $45.</p>
-  <div class="rep" id="reps"></div>
-  <p class="verdict" id="feedSay" aria-live="polite"></p>
+  <div class="hd"><h2>Try to fool Chainlink</h2><p>ChainlinkFeed.sol</p></div>
+  <p class="lead">A contract can’t look up a price, so everything depends on who tells it. The right price this hour is $45. Two things can go wrong: the messengers lie, or the source is wrong.</p>
+  <div class="box e">
+    <div class="paper"><div class="nodes big" id="fnodes"></div><ol class="path" id="fpath"></ol></div>
+    <div class="say">
+      <label class="sl">Nodes that lie, and say $300 <output id="oLie"></output><input id="lie" type="range" min="0" max="7" value="0"></label>
+      <fieldset class="src3"><legend>What CAISO publishes</legend><label><input type="radio" name="src" value="ok" checked> $45, which is right</label><label><input type="radio" name="src" value="soon"> $450 by mistake, corrected the next day</label><label><input type="radio" name="src" value="late"> $450 by mistake, corrected two weeks later</label></fieldset>
+      <p id="feedSay" aria-live="polite"></p>
+    </div>
+  </div>
+  <div class="pi"><div><h3>See one that ran</h3><p>In 2026 Hilding Wollbo built <a href="https://github.com/wollbo/powerindex">PowerIndex</a> for a Chainlink hackathon. It put Nordic power prices on a test blockchain. I wrote an adapter, so these contracts can settle on them. This button asks his contract directly.</p></div><div><button id="pi">Read it from the blockchain</button><div id="piOut" aria-live="polite"></div></div></div>
 </div></section>
 
 <section class="code" id="code"><div class="in">
@@ -128,13 +164,13 @@
 <section class="how"><div class="in">
   <h2>What’s real and what isn’t</h2>
   <div class="cols">
-    <p><b>Real</b>Hourly day-ahead prices at California’s SP15 and NP15 hubs, and hourly solar and wind output. All of it is public, from <a href="https://oasis.caiso.com/">CAISO OASIS</a>. The Solidity compiles and runs.</p>
-    <p><b>Made up</b>The data center, the traders in the auction and what they bid, the reporters, and the fixed prices you choose. No money moves here.</p>
+    <p><b>Real</b>Hourly day-ahead prices at California’s SP15 and NP15 hubs, and hourly solar and wind output. All of it is public, from <a href="https://oasis.caiso.com/">CAISO OASIS</a>. The Solidity compiles and runs, and the Chainlink workflow compiles and passes its tests. It hasn’t been launched on Chainlink’s network yet.</p>
+    <p><b>Made up</b>The data center, the farm, the judge, the traders in the auction and their bids, and the terms you choose. The Chainlink nodes on this page are simulated. No money moves here.</p>
     <p><b>Left out</b>Grid delivery charges, capacity costs, taxes and what the battery costs to build. So the bill shows energy only. The farms are shrunken copies of the whole region’s output, which is smoother than any single farm.</p>
   </div>
   <h3>What a contract can’t fix</h3>
   <ul>
-    <li><b>Bad data.</b> If two of the three reporters work together, they can set any price they like. If they never agree, the money waits.</li>
+    <li><b>Bad data.</b> Chainlink proves the price arrived as published. If the grid operator publishes a wrong one and corrects it too late, the contract pays on the wrong price.</li>
     <li><b>A counterparty with no money.</b> Collateral limits the loss. It doesn’t remove it. Set it to $10K in the October week and watch an hour outrun it.</li>
     <li><b>Physics.</b> A grid operator still has to keep supply and demand equal every second. These contracts settle the money afterwards.</li>
     <li><b>The rules.</b> In the U.S., swaps and wholesale power sales are regulated. A real one needs lawyers before it needs code.</li>
@@ -143,6 +179,7 @@
 </div></section>
 </main>
 <footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. Part of <a href="../">aiAI</a>, open source under the MIT license.</p></div></footer>
+<script type="module" src="trade.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

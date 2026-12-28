@@ -1,0 +1,8 @@
+{
+  "name": "aiai-power-price",
+  "private": true,
+  "license": "MIT",
+  "scripts": { "test": "bun test", "compile": "cre-compile main.ts power-price.wasm" },
+  "dependencies": { "@chainlink/cre-sdk": "1.25.0", "fflate": "0.8.4", "viem": "2.58.15" },
+  "devDependencies": { "@types/bun": "1.5.0", "typescript": "5.9.3" }
+}

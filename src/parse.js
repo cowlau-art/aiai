@@ -1,5 +1,6 @@
 // Plain English in, a structured deal out. No language model: a small grammar that refuses what it doesn't
 // understand. Every word has to be used by a rule or be harmless filler. Anything left over stops the build.
+import { extras, problems } from './project.js';
 import { DUR, MONEY, UNIT, parseDuration, parseMoney, periodsIn } from './units.js';
 
 const SELF = "I|[Mm]e|[Yy]ou|[Ww]e|[Uu]s";
@@ -12,8 +13,23 @@ const cap = verbs => verbs.split('|').map(x => `[${x[0].toUpperCase()}${x[0]}]${
 const person = s => new RegExp(`^(?:${SELF})$`).test(s.trim()) ? 'You' : s.trim().replace(/^(my|the|our)\s+/i, 'the ');
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
+const tidy = input => String(input).normalize('NFKC').replace(/'/g, '’').replace(/[^\S\n]|\n/g, ' ');
+// The bigger clauses come out first. What's left has to be a complete deal by itself.
 export function parse(input) {
-  const text = String(input).normalize('NFKC').replace(/'/g, '’').replace(/[^\S\n]|\n/g, ' ');
+  const x = extras(tidy(input)); if (!x.any) return base(input);
+  const r = base(x.rest), spans = [...r.spans, ...x.spans].sort((a, b) => a.start - b.start), add = t => r.issues.push({ level: 'error', text: t });
+  if (x.found.votes) r.issues = r.issues.filter(i => !/^You didn’t say who approves/.test(i.text));
+  x.issues.forEach(add);
+  if (r.deal && r.deal.kind !== 'escrow') add('Votes, penalties, holdbacks and judges only work with payments that wait for approval.');
+  else if (r.deal) {
+    if (x.found.votes && /\b(?:approves?|signs? off|decides?|confirms?)\b\s*(?:[.;]|$)/.test(x.rest)) add('Use either one approver or a vote, not both.');
+    r.deal = { ...r.deal, kind: 'project', ...x.found }; if (x.found.votes) delete r.deal.approver;
+    if (r.deal.refundAfter) problems(r.deal).forEach(add);
+  }
+  return { ...r, spans, ok: !!r.deal && !r.issues.some(i => i.level !== 'assumed') };
+}
+function base(input) {
+  const text = tidy(input);
   let rest = text;
   const spans = [], issues = [];
   const say = (level, t, fixes) => issues.push(fixes ? { level, text: t, fixes } : { level, text: t });

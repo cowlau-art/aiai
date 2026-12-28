@@ -1,5 +1,6 @@
 // A deal in, one readable Solidity file out. Names and conditions come from people, so everything typed by a
 // person is reduced to plain characters before it touches the source.
+import { projectBody } from './project.js';
 import { restate } from './restate.js';
 import { totalOf } from './simulate.js';
 import { seconds, sayDuration, sayMoney } from './units.js';
@@ -103,6 +104,7 @@ ${send}
         _call(abi.encodeWithSignature("transferFrom(address,address,uint256)", payer, address(this), TOTAL));`}
     }`;
 
+  if (d.kind === 'project') return head + projectBody(d, { $, clean, eth, total, token, send, fundHead: fund });
   if (d.kind === 'escrow') {
     const n = d.milestones.length;
     return head + `contract Escrow {

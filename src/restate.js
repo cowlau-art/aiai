@@ -1,5 +1,6 @@
 // Say a deal back in plain English, built from the parsed structure and not from what was typed.
 // test/roundtrip.test.js checks that parsing this sentence gives exactly the same deal.
+import { restateExtras } from './project.js';
 import { sayDuration, sayMoney } from './units.js';
 const lo = who => who === 'You' ? 'you' : who, up = who => who[0].toUpperCase() + who.slice(1);
 const v = (who, one, many) => who === 'You' ? many : one;
@@ -16,5 +17,5 @@ export function restate(d) {
   if (d.kind === 'installments') return d.count === 1
     ? `${pays}${$(d.amount)} after ${sayDuration(d.every)}.${stop}`
     : `${pays}${$(d.amount)} every ${d.every.n === 1 ? d.every.unit : sayDuration(d.every)} ${d.count} times.${stop}`;
-  return `${pays}${d.milestones.map(s => `${$(s.amount)} when ${s.when}`).join(', then ')}. ${up(d.approver)} ${v(d.approver, 'approves', 'approve')}. Refund ${lo(d.payer)} after ${sayDuration(d.refundAfter)}.`;
+  return `${pays}${d.milestones.map(s => `${$(s.amount)} when ${s.when}`).join(', then ')}. ${d.votes ? '' : `${up(d.approver)} ${v(d.approver, 'approves', 'approve')}. `}Refund ${lo(d.payer)} after ${sayDuration(d.refundAfter)}.${d.kind === 'project' ? ' ' + restateExtras(d) : ''}`;
 }
