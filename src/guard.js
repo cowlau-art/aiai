@@ -8,7 +8,9 @@ export function numbers(text) {
   }
   return out;
 }
-export const invented = (deal, said) => { const s = numbers(said); return [...numbers(deal)].filter(n => n !== 1 && !s.has(n)); };
+// Fair to work out from what they said: hours into minutes, half of a total, a week as 7 days, half a year as 6 payments.
+const FAIR = [[/half (?:a|the) year/, [6, 180]], [/half/, [50]], [/\bweek/, [7]], [/\bmonth/, [30]], [/\byear/, [12, 365]], [/\bfortnight/, [14]], [/couple/, [2]], [/dozen/, [12]], [/quarter/, [3, 25, 90]], [/third/, [33.33, 33.34]]];
+export const invented = (deal, said) => { const s = numbers(said), t = said.toLowerCase(); for (const [re, ns] of FAIR) if (re.test(t)) ns.forEach(n => s.add(n)); for (const n of [...s]) { if (/hour|hr/.test(t)) s.add(n * 60); if (/half|halves|50\/50|split/.test(t)) s.add(n / 2); if (/year/.test(t)) s.add(n * 12); } return [...numbers(deal)].filter(n => n !== 1 && !s.has(n)); };
 // Catches people the AI put in or left out: a deal between two other people mustn't quietly become one with "you" in it.
 export const swapped = (deal, said) => /\b(?:me|I|You)\b/.test(deal) && !/\b(?:i|me|my|mine|we|us|our|im|i['’]m|i['’]ll|i['’]ve|myself|you|your)\b/i.test(said);
 // People in the deal who never came up. The AI sometimes borrows a name from its examples.

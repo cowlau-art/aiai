@@ -25,6 +25,8 @@ test('flags numbers the AI made up, and only those', () => {
   assert.deepEqual(invented('I vest $1,500,000 to Ana over 4 years.', '1.5 million over four years'), []);
 });
 
+test('sums anyone would accept aren’t flagged', () => { for (const [d, t] of [['I pay Ana $300 every month 6 times.', 'pay ana 300 a month for half a year'], ['Pay out if the flight delay is above 120 minutes. Cover ends after 7 days.', 'more than 2 hours late, good for a week'], ['The client pays me $1,000 when a, then $1,000 when b.', '2k, half now half later']]) assert.deepEqual(invented(d, t), [], d); assert.deepEqual(invented('I get 7% of every resale.', 'i get 10% of resales'), [7]); });
+
 test('reads the AI’s answer even with extra words around it', () => {
   assert.deepEqual(readAnswer('Sure!\n```json\n{"deal":"","reply":"Hi {there}"}\n```'), { deal: '', reply: 'Hi {there}' });
   assert.equal(readAnswer('no json here'), null);
