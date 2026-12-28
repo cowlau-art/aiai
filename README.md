@@ -2,7 +2,7 @@
 
 An AI chatbot that writes smart contracts. Tell it your deal in everyday words, get a readable Solidity contract, and play it through before any money moves. Free, with no sign-up and no fees.
 
-**[Chat with it or play the demo](https://jameskaholau.com/aiai/)**
+**[Chat with it or play the demo](https://aiai.jameskaholau.com/)**
 
 The demo has four short levels: get stiffed as a freelancer, split a band's earnings, try to rob the contract, and lose a co-founder. Every payment and refusal in it comes from the same rules engine as the contracts.
 
@@ -14,6 +14,26 @@ Refund whatever is left after 90 days.
 aiAI was a startup I co-founded in Berkeley and ran from 2019 to 2023: an AI chatbot that wrote smart contracts and their code from a text prompt, for people who don't code. This repo is a new, open-source version of that idea, written from scratch in December 2026. It contains none of the company's original code.
 
 > **Not audited.** Use a test network, and have the contract reviewed before it holds real money. This isn't legal advice.
+
+## The energy desk
+
+**[Power a data center for a year](https://aiai.jameskaholau.com/energy/)** on real California prices, and play the contracts that settle it.
+
+A 100 MW data center that buys solar equal to 100% of its yearly use covers only **45%** of its power hour by hour. Half solar and half wind gets to **71%**. That solar earned about $16 per MWh in a year when the average price was $30, because everyone's solar arrives at noon. Those numbers come from 8,760 hours of CAISO data, November 2025 to October 2026.
+
+| Contract | What it does | The interesting part |
+|---|---|---|
+| [`PowerAuction`](energy/contracts/PowerAuction.sol) | Trades one hour of power at a single price, then pays sellers by meter | It never sorts the orders. Anyone submits a price, and two sums prove it's the only right one. 64 orders clear in about 2 million gas. |
+| [`PowerSwap`](energy/contracts/PowerSwap.sol) | A virtual power purchase agreement, settled every hour | Collateral, margin calls, default and negative prices |
+| [`HourlyCertificates`](energy/contracts/HourlyCertificates.sol) | Proof of clean power that only counts in the hour it was made | No counting twice, and no claiming more than the meter shows |
+| [`FlexContract`](energy/contracts/FlexContract.sol) | Pays a site to use less when the grid is tight | A ten-day baseline on chain, and a demo of how to cheat it |
+| [`Feed`](energy/contracts/Feed.sol) | Brings prices and meter readings in from three reporters | One liar can't move it, and a final reading can't change |
+
+**How they're tested.** `energy/model.js` has the same rules in JavaScript. Random histories run through both the model and the compiled contract on an Ethereum virtual machine, and both must agree on every result, refusal and balance. The auction is also checked against brute force on 400 random books: exactly one price passes, and it trades the most power possible. The year model is checked against a separate Python calculation. Then I planted 26 bugs in the Solidity. The first version of the tests caught 19, so I added exact tests for the seven that got through. All 26 are caught now.
+
+**Known limits.** Two dishonest reporters out of three can set any price. If the reporters never agree, the money waits. Orders are visible before the auction closes. The auction doesn't take offers below zero. The baseline can be gamed. In the U.S., swaps and wholesale power sales are regulated, so a real one needs lawyers first.
+
+To download the market data again: `python3 energy/fetch_caiso.py 2025-11-01 > energy/caiso.json`
 
 ## What it writes
 
@@ -63,6 +83,7 @@ npm test
 |---|---|---|
 | `src/` | JavaScript | The checker, the simulator and the generator that writes the Solidity |
 | `contracts/` | Solidity | Five contracts it wrote, ready to read. A test fails if they stop matching the generator. |
+| `energy/` | Solidity, JavaScript, Python | The energy desk: five contracts, the same rules in JavaScript, the year model and the market data |
 | `worker/` | JavaScript | The chatbot endpoint |
 | `evals/` | Python | Grades the chatbot on everyday requests, through the same checker the app uses |
 | `test/` | JavaScript, Solidity | The tests above, and the misbehaving tokens they use |
@@ -108,7 +129,7 @@ No runtime dependencies. The dev dependencies are only for the tests.
 npm start
 ```
 
-Plain HTML, CSS and JavaScript, with no build step. The chatbot needs `worker/chat.js` served at `/api/aiai` on Cloudflare Workers with an `AI` binding. Without it, the page still accepts exact sentences.
+Plain HTML, CSS and JavaScript, with no build step. `wrangler.jsonc` deploys it to Cloudflare Workers. The chatbot needs `worker/chat.js` served at `/api/aiai` on Cloudflare Workers with an `AI` binding. Without it, the page still accepts exact sentences.
 
 ## License
 

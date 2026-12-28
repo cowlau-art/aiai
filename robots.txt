@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://aiai.jameskaholau.com/sitemap.xml
