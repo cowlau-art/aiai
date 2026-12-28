@@ -1,5 +1,6 @@
 // A deal in, one readable Solidity file out. Names and conditions come from people, so everything typed by a
 // person is reduced to plain characters before it touches the source.
+import { KINDS } from './kinds.js';
 import { projectBody } from './project.js';
 import { restate } from './restate.js';
 import { totalOf } from './simulate.js';
@@ -9,6 +10,7 @@ export const clean = s => String(s).replace(/[‘’]/g, "'").replace(/[“”]/
 const wrap = (s, w = 92) => clean(s).split(' ').reduce((l, x) => { (l.at(-1) + ' ' + x).length > w ? l.push(x) : l[l.length - 1] = (l.at(-1) + ' ' + x).trim(); return l; }, ['']);
 
 export function solidity(d) {
+  if (KINDS[d.kind]) return KINDS[d.kind].code(d, { clean, comment: wrap(restate(d)).map(l => '// ' + l).join('\n') });
   const eth = d.asset === 'eth', $ = a => sayMoney(a, d.asset), total = totalOf(d);
   const head = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;

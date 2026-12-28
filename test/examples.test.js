@@ -5,7 +5,11 @@ import { EXAMPLES, render } from '../contracts/build.js';
 import { invented } from '../src/guard.js';
 import { readAnswer } from '../worker/chat.js';
 import { parse } from '../src/index.js';
-import { SYSTEM } from '../worker/chat.js';
+import { FORMS, SYSTEM, chat } from '../worker/chat.js';
+import { SCENARIOS, SIMPLE } from '../src/scenarios.js';
+import { fact, price } from '../src/oracle.js';
+import { solidity } from '../src/index.js';
+import { compileAll } from './chain.js';
 
 for (const [file, text] of Object.entries(EXAMPLES)) test(`${file} matches the generator`, () => assert.equal(readFileSync(new URL('../contracts/' + file, import.meta.url), 'utf8'), render(text)));
 
@@ -24,4 +28,17 @@ test('flags numbers the AI made up, and only those', () => {
 test('reads the AI’s answer even with extra words around it', () => {
   assert.deepEqual(readAnswer('Sure!\n```json\n{"deal":"","reply":"Hi {there}"}\n```'), { deal: '', reply: 'Hi {there}' });
   assert.equal(readAnswer('no json here'), null);
+});
+
+test('every form the AI is taught, and every deal on the shelf, is accepted and compiles', () => {
+  for (const t of [...Object.values(FORMS), ...SCENARIOS.map(x => x.text)]) { const r = parse(t); assert.ok(r.ok, t + JSON.stringify(r.issues)); compileAll({ 'a.sol': solidity(r.deal) }); }
+  assert.equal(SIMPLE.filter(([, t]) => parse(t).ok).length, SIMPLE.length - 1); // one is missing a refund date on purpose
+});
+test('the model network: five matching answers get through, and the middle price wins', () => {
+  assert.equal(fact('a', 'b', { liars: 2 }).value, 'a'); assert.equal(fact('a', 'b', { liars: 3 }).value, null); assert.equal(fact('a', 'b', { liars: 4 }).value, null); assert.equal(fact('a', 'b', { liars: 5 }).value, 'b'); assert.equal(fact('a', 'b', { wrongSource: true }).value, 'b');
+  assert.ok(price(3000, { liars: 3 }).value > 2990); assert.equal(price(3000, { liars: 4 }).value, 1);
+});
+test('with a key the chatbot asks Claude, and falls back to the free model if Claude fails', async () => {
+  const real = globalThis.fetch, asked = []; const go = async (reply, status = 200) => { globalThis.fetch = async (u, o) => { asked.push([u, JSON.parse(o.body), o.headers]); return new Response(JSON.stringify(reply), { status }); }; const r = await chat(new Request('https://x.test/api/aiai', { method: 'POST', body: JSON.stringify({ message: 'hi' }) }), { ANTHROPIC_API_KEY: 'k', AI: { run: async () => ({ response: '{"deal":"","reply":"free"}' }) } }); return r.json(); };
+  try { assert.deepEqual(await go({ content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: '{"deal":"","reply":"hello"}' }] }), { deal: '', reply: 'hello', by: 'Claude' }); assert.equal(asked[0][1].model, 'claude-opus-5-6'); assert.equal(asked[0][2]['x-api-key'], 'k'); assert.equal((await go({ error: 1 }, 529)).reply, 'free'); } finally { globalThis.fetch = real; }
 });

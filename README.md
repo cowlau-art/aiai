@@ -65,7 +65,23 @@ To download the market data again: `python3 energy/fetch_caiso.py 2025-11-01 > e
 | Vesting | `Vest 10,000 USDC to Ana over 4 years with a 1 year cliff.` |
 | Splits, up to 20 people | `Split every sale 60% to Ana, 30% to Ben and 10% to Cy.` |
 
-Each one works in ETH or in a 6-decimal dollar token such as USDC.
+Those work in ETH or in a 6-decimal dollar token such as USDC. There are nine more kinds:
+
+| Kind | What it does | Outside facts |
+|---|---|---|
+| Insurance | Pays when a number crosses a line, such as a flight delay or rainfall | Chainlink report |
+| Delivery | Pays on arrival, minus a cut for every hour a sensor was too warm | Chainlink report |
+| Priced payment | A dollar amount paid in ETH at the current price | Chainlink price feed |
+| Loan | Dollars lent against ETH. The lender can step in if it's late or the ETH falls | Chainlink price feed |
+| Swap pool | People trade ETH and dollars with a formula | None. The formula sets the price |
+| Tickets | Numbered tickets with a resale cut and a resale limit | None |
+| Coin | A fixed-supply ERC-20 with an optional airdrop | None |
+| Group fund | One shared pot. Votes count by money put in | None |
+| Smart wallet | A daily limit, helpers for big payments, and a way to replace a lost key | None |
+
+A building deal can use people and Chainlink together: a vote approves the work, bad weather moves the deadlines, and a rise in the price of steel is paid from a reserve.
+
+**What's real about Chainlink here.** The loan and the priced payment read Chainlink's standard price feed. The app's "Use the real price now" button reads that same live feed on the Sepolia test network. Reports about flights, weather, deliveries and steel need a Chainlink workflow for each one, and those aren't written yet. In the app, a small model of the network stands in, and you can make its nodes lie.
 
 ## How it works
 
@@ -77,7 +93,7 @@ sentence ─> parse.js ─> deal (plain JSON) ─┬─> restate.js   the deal i
                                            └─> solidity.js  one readable contract
 ```
 
-**The AI listens, the checker decides.** A language model (Gemma on Cloudflare Workers AI, with Llama as a backup) turns everyday words into one sentence in an exact form. That is all it does. It never writes Solidity, and nothing it says becomes a contract unless the parser accepts the sentence. If the AI adds a number you never said, the app tells you to check it. If the AI is unavailable, exact sentences still work.
+**The AI listens, the checker decides.** A language model (Claude if you add a key, otherwise Gemma on Cloudflare Workers AI with Llama as a backup) turns everyday words into one sentence in an exact form. That is all it does. It never writes Solidity, and nothing it says becomes a contract unless the parser accepts the sentence. If the AI adds a number you never said, the app tells you to check it. If the AI is unavailable, exact sentences still work.
 
 **The checker refuses instead of guessing.** It's a small grammar, not a language model. Every word must be used by a rule or be harmless filler. "Never pay Ana $500 when it's done" isn't quietly read as "pay Ana". It stops and points at *Never*. The same sentence always gives the same contract.
 
@@ -98,7 +114,8 @@ npm test
 - **Round trip.** 2,000 random deals are written out in English and parsed back. Each must come back identical.
 - **Refusals.** Negations, second payees, exceptions, mixed currencies and time limits hidden in conditions must all be rejected.
 - **Hostile cases.** Text that tries to break out of a comment or string, a payee contract that calls back in while being paid, tokens that return nothing and tokens that return false.
-- **Do the tests catch bugs?** I planted eight bugs in the generated Solidity, one at a time. The first run caught seven and missed a cliff that was one second off, so there is now a test for that exact second. The votes, penalties, holdbacks and judge got 15 more. Fourteen are caught, two of them only after I added tests, and the last one doesn't change anything the contract does.
+- **The nine bigger kinds** each play random games against the compiled contract: random people, prices, reports and waits, with every balance compared after each few moves.
+- **Do the tests catch bugs?** I planted eight bugs in the generated Solidity, one at a time. The first run caught seven and missed a cliff that was one second off, so there is now a test for that exact second. The votes, penalties, holdbacks and judge got 15 more. Fourteen are caught, two of them only after I added tests, and the last one doesn't change anything the contract does. The nine bigger kinds and the Chainlink clauses got 44. Forty-one are caught, two only after I added tests, and three change nothing.
 
 ## What's in here
 
@@ -111,13 +128,17 @@ npm test
 | `evals/` | Python | Grades the chatbot on everyday requests, through the same checker the app uses |
 | `test/` | JavaScript, Solidity | The tests above, and the misbehaving tokens they use |
 
+## Running the chatbot on Claude
+
+Add a secret called `ANTHROPIC_API_KEY` to the Worker (`npx wrangler secret put ANTHROPIC_API_KEY`). It uses `claude-opus-5-6` unless you set `CLAUDE_MODEL`. The checker and the templates stay the same, so Claude can't write Solidity into your contract either. If Claude fails, the free models answer.
+
 ## Grading the chatbot
 
 ```
 python3 evals/run.py
 ```
 
-Sixteen requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
+Twenty-one requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
 
 ## Command line
 
@@ -138,7 +159,10 @@ No runtime dependencies. The dev dependencies are only for the tests.
 
 ## Limits
 
-- **One payer and one payee per deal**, except splits.
+- **One payer and one payee per payment deal**, except splits.
+- **A price feed can be wrong or stop.** The contracts refuse a price older than three hours. A loan's lender then has to wait, and the borrower can still pay back.
+- **Tickets don't follow the ERC-721 standard**, on purpose. They only move through the contract, so the resale rules hold.
+- **In a group fund, one member can keep opening votes**, and nobody can leave while a vote is open.
 - **The approver has the power.** A contract can't tell if a design is good. If the approver never approves, the money goes back on the refund date. You can name a vote or a judge instead, and then you're trusting them. A judge who doesn't answer in 30 days loses the say, and the deal carries on.
 - **Money is locked up front**, so a payee can count on it.
 - **Fixed calendar.** A month is 30 days, a quarter 90 and a year 365.

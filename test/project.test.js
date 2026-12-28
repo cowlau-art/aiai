@@ -1,5 +1,6 @@
 // Deals with votes, late penalties, holdbacks and judges. Random ones are written out, read back, compiled and played beside the simulator.
 import test from 'node:test';
+import { AbiCoder } from 'ethers';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { build, parse, restate, seconds, simulate, solidity } from '../src/index.js';
@@ -17,7 +18,7 @@ function randomProject(r) {
   const pick = NAMES.filter(x => x !== d.payer).sort(() => r.f() - .5), maybe = (k, f) => { if (r.f() < .6) d[k] = f(); };
   maybe('votes', () => { const n = r.int(2, 4); return { need: r.int(1, n), who: pick.slice(0, n) }; }); if (d.votes) delete d.approver;
   maybe('late', () => { const rate = r.int(1, 4000); return { rate, every: { n: 1, unit: r.pick(['day', 'week']) }, after: { n: r.int(1, 4), unit: 'day' }, max: r.int(rate, 10000) }; });
-  maybe('hold', () => ({ part: r.int(1, 5000), for: { n: r.int(1, 3), unit: 'day' } })); maybe('judge', () => r.pick(NAMES.filter(x => x !== d.payer))); if (!d.votes && !d.late && !d.hold) d.judge ??= 'Kim'; return d;
+  maybe('weather', () => ({ max: r.int(1, 6) })); maybe('cost', () => ({ thing: r.pick(['steel', 'lumber']), over: r.int(0, 2000), max: r.int(1, 3000) })); maybe('hold', () => ({ part: r.int(1, 5000), for: { n: r.int(1, 3), unit: 'day' } })); maybe('judge', () => r.pick(NAMES.filter(x => x !== d.payer))); if (!d.votes && !d.late && !d.hold) d.judge ??= 'Kim'; return d;
 }
 const sorted = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
 test('2,000 random projects survive being written out and read back', () => { const r = rng(SEED); for (let i = 0; i < 2000; i++) { const d = randomProject(r), p = parse(restate(d)); assert.ok(p.ok, restate(d) + JSON.stringify(p.issues)); assert.equal(sorted(p.deal), sorted(d)); } });
@@ -28,10 +29,10 @@ test('clauses that don’t make sense are refused', () => {
 });
 
 async function world(d) {
-  const eth = d.asset === 'eth', c = await chain(1000), sim = simulate(d), who = {}, addr = n => who[n] ??= at(100 + Object.keys(who).length), S = sim.state;
-  const tok = await c.deploy(at(99), tokens.Token), args = [addr(d.payer), addr(d.payee), ...(d.votes ? [d.votes.who.map(addr)] : d.approver !== d.payer ? [addr(d.approver)] : []), ...(d.judge ? [addr(d.judge)] : []), tok.address], k = await c.deploy(at(99), compileAll({ 'p.sol': solidity(d) }).Project, args);
+  const eth = d.asset === 'eth', c = await chain(1000), sim = simulate(d), who = {}, addr = n => who[n] ??= n === 'Chainlink' ? at(900) : at(100 + Object.keys(who).length), S = sim.state;
+  const tok = await c.deploy(at(99), tokens.Token), args = [addr(d.payer), addr(d.payee), ...(d.votes ? [d.votes.who.map(addr)] : d.approver !== d.payer ? [addr(d.approver)] : []), ...(d.judge ? [addr(d.judge)] : []), tok.address, ...(d.weather || d.cost ? [at(900), at(901)] : [])], k = await c.deploy(at(99), compileAll({ 'p.sol': solidity(d) }).Project, args);
   await c.call(addr(d.payer), tok, 'mint', [addr(d.payer), RICH]); await c.call(addr(d.payer), tok, 'approve', [k.address, RICH]); const log = [restate(d)];
-  const w = { c, sim, S, k, addr, log, go(s) { c.now += s; sim.wait(s); }, async act(name, mine, who_, fn, a = []) { const t = await c.call(addr(who_), k, fn, a); log.push(`${name}: ${mine.ok ? 'ok' : mine.why}`); assert.equal(t.ok, mine.ok, log.join('\n') + '\nEVM: ' + (t.why || 'ok')); if (!mine.ok) assert.equal(t.why, mine.why, log.join('\n')); return mine; },
+  const META = '0x' + '11'.repeat(42) + at(901).slice(2), w = { c, sim, async report(what, v, from = 'Chainlink', meta = META) { return w.act(`report ${from} ${what} ${v}`, meta === META ? sim.onReport(from, what, v) : { ok: false, why: 'not our workflow' }, from, 'onReport', [meta, AbiCoder.defaultAbiCoder().encode(['uint256', 'int256'], [what, v])]); }, S, k, addr, log, go(s) { c.now += s; sim.wait(s); }, async act(name, mine, who_, fn, a = []) { const t = await c.call(addr(who_), k, fn, a); log.push(`${name}: ${mine.ok ? 'ok' : mine.why}`); assert.equal(t.ok, mine.ok, log.join('\n') + '\nEVM: ' + (t.why || 'ok')); if (!mine.ok) assert.equal(t.why, mine.why, log.join('\n')); return mine; },
     async check() { assert.equal(await c.view(k, 'left'), S.left, log.join('\n')); let sum = S.left; for (const n of Object.keys(who)) { const o = S.owed[n] || 0n; sum += o; assert.equal(await c.view(k, 'owed', [addr(n)]), o, n + '\n' + log.join('\n')); } assert.equal(sum, S.held); assert.equal(await c.view(tok, 'balanceOf', [k.address]), S.held); } };
   return w;
 }
@@ -42,6 +43,7 @@ test(`${GAMES} random projects: the contract and the simulator agree, and no mon
     if (r.f() < .9) await tag('fund', sim.fund(d.payer), d.payer, 'fund'); await tag('fund', sim.fund(d.payer), d.payer, 'fund');
     for (let i = 0; i < 45; i++) {
       const x = r.f(), p = r.pick(all), s = r.int(0, d.milestones.length);
+      if (sim.onReport && r.f() < .2) { const v = r.pick([4, 4, 3, 3, 2]), y = await w.report(v, v === 3 ? r.int(-500, 5000) : Math.max(-1, S.extraDays + r.int(-1, 3)), r.f() < .95 ? 'Chainlink' : p); seen['onReport' + (y.ok ? '' : ': ' + y.why)] = 1; await w.check(); continue; }
       if (x < .2) w.go(r.pick([1, 3600, 86400, 86400, 3 * 86400, seconds(d.refundAfter)]) * (r.f() < .9 ? 1 : 2)); else if (x < .55) { const v = r.f() < .85 ? r.pick(sim.voters) : p; await tag(`approve ${v} ${s}`, sim.approve(v, s), v, 'approve', [s]); }
       else if (x < .65) await tag('refund', sim.refund(p), p, 'refund'); else if (x < .75) await tag(`withdraw ${p}`, sim.withdraw(p), p, 'withdraw'); else if (x < .85 && d.hold) await tag(`release ${s}`, sim.releaseHeld(s), p, 'releaseHeld', [s]);
       else if (d.judge) { const y = r.f(), z = S.left * BigInt(r.int(0, 11)) / 10n; if (y < .3) await tag(`freeze ${p}`, sim.freeze(p), p, 'freeze'); else if (y < .7) { const q = r.f() < .6 ? d.judge : p; await tag(`rule ${q} ${z}`, sim.rule(q, z), q, 'rule', [z]); } else { if (r.f() < .3) w.go(30 * 86400); await tag('unfreeze', sim.unfreeze(), p, 'unfreeze'); } }
@@ -72,4 +74,11 @@ test('the line-by-line picture points at the line that refused', () => {
 });
 test('you’re warned if the AI puts you in someone else’s deal', () => {
   assert.equal(swapped('Ben pays me $5 when done.', 'ben is paying ana 5 bucks when done'), true); assert.equal(swapped('Ben pays Ana $5 when done.', 'ben is paying ana 5 bucks'), false); assert.equal(swapped('The client pays me $5 when done.', 'my client owes 5 when done'), false); assert.equal(swapped('I pay Ana $5.', 'im paying ana 5'), false);
+});
+test('edges: weather moves the dates, and a price rise is paid from the reserve', async () => {
+  const w = await world(build(BIG + ' Each bad weather day from Chainlink adds a day to the deadlines, up to 10 days. If steel goes up more than 10%, pay the extra, up to 5%.').deal), D = 10n ** 6n, { sim, S } = w; assert.equal(sim.total, 52500n * D); await w.act('fund', sim.fund('Ben'), 'Ben', 'fund');
+  await w.report(4, 3); assert.equal((await w.report(4, 2)).why, 'the count can\'t go down'); w.go(63 * 86400); assert.equal(sim.penalty(), 0); assert.equal(await w.c.view(w.k, 'penalty'), 0n); w.go(1); assert.equal(await w.c.view(w.k, 'penalty'), 500n); await w.report(4, 99); assert.equal(S.extraDays, 10); assert.equal(await w.c.view(w.k, 'extraDays'), 10n); assert.equal(await w.c.view(w.k, 'penalty'), 0n);
+  await w.report(3, 1000); assert.equal(await w.c.view(w.k, 'extraPart'), 0n); await w.report(3, 1001); assert.equal(await w.c.view(w.k, 'extraPart'), 1n); await w.report(3, 1300); for (const n of ['Cara', 'Dev']) await w.act(n, sim.approve(n, 0), n, 'approve', [0]);
+  assert.equal(S.owed.Ana, 20600n * D * 9n / 10n); assert.equal(S.owed.Ben, 400n * D); await w.check(); assert.equal((await w.report(3, 5, 'Ben')).why, 'only Chainlink'); await w.report(3, 5, 'Chainlink', '0x' + '11'.repeat(42) + at(5).slice(2)); await w.report(3, 9000); assert.equal(await w.c.view(w.k, 'extraPart'), 500n);
+  w.go(190 * 86400 - 63 * 86400 - 2); assert.equal((await w.act('early', sim.refund('Ben'), 'Ben', 'refund')).why, 'too early'); w.go(1); await w.act('refund', sim.refund('Ben'), 'Ben', 'refund'); assert.equal(S.owed.Ben, 400n * D + 31500n * D); await w.check();
 });

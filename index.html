@@ -52,20 +52,23 @@
   <div class="chat"><div id="talk" role="log" aria-live="polite" aria-label="Conversation"></div>
     <form id="ask"><label class="vh" for="msg">Your message</label><textarea id="msg" rows="1" maxlength="600" placeholder="Say it how you’d text it"></textarea><button>Send</button></form></div>
   <p class="fine">The AI can get things wrong. What counts is the exact deal below, and a strict checker has to accept it before any contract is written.</p>
+  <h3 class="ex3">Or start from one of these</h3>
+  <div id="shelf" role="group" aria-label="Scenarios"></div>
+  <div class="ex" id="ex" role="group" aria-label="Simple deals"></div>
   <label for="deal"><h3 class="ex3">The exact deal</h3></label>
   <div class="ed"><div id="ink" aria-hidden="true"></div><textarea id="deal" rows="3" maxlength="2000" spellcheck="false" autocomplete="off" aria-describedby="notes"></textarea></div>
-  <div class="ex" id="ex" role="group" aria-label="Example deals"></div>
-  <div id="notes" aria-live="polite"></div>
+    <div id="notes" aria-live="polite"></div>
   <div id="more" hidden></div>
 </div></section>
 <div id="out">
 <section class="play"><div class="in">
   <div class="hd"><h2>Play it through</h2><p>Pretend money, pretend time. The real contract follows the same rules.</p></div>
   <div id="flow"></div>
+  <div id="oracle" hidden></div>
   <div class="board"><div id="who"></div><div class="side"><div id="clock"></div><ol id="log" aria-live="polite"></ol></div></div>
   <h3 class="ins">Inside the contract</h3>
   <div id="trace"></div>
-  <p class="fine">A contract can’t see the world by itself. In these deals a person tells it the work is done. For facts like a power price, a service called an oracle brings the number in. <a href="energy/#run">Watch Chainlink do that in the power app</a>.</p>
+  <p class="fine">A contract can’t see the world by itself. People can tell it the work is done. Facts like a price or the weather come in through an oracle, a service that brings outside data in. The Chainlink shown here is a small model of the real network, except for “Use the real price now,” which reads Chainlink’s live feed on a test network.</p>
 </div></section>
 <section class="code"><div class="in">
   <div class="hd"><h2>The contract</h2><div class="btns"><button id="copy">Copy</button><button id="save">Download .sol</button><a id="remix" target="_blank" rel="noopener">Open in Remix ↗</a></div></div>
@@ -85,12 +88,12 @@
     <p><b>The contract is tested.</b> It’s built from templates, so the same sentence always gives the same code. The simulator and the compiled contract are run side by side on thousands of random moves. Both have to agree on every payment and every refusal.</p>
   </div>
   <h3>What it can write</h3>
-  <ul><li>Payments held until someone approves the work, in up to 20 steps</li><li>Votes, late penalties, holdbacks and a judge, all in the same deal</li><li>Payments on a schedule</li><li>Vesting, with or without a cliff</li><li>Automatic splits between up to 20 people</li></ul>
+  <ul><li>Payments held until someone approves the work, in up to 20 steps</li><li>Votes, late penalties, holdbacks and a judge, all in the same deal</li><li>Insurance, deliveries and loans that act on facts from Chainlink</li><li>Swap pools, tickets with resale rules, coins, group funds and wallets with limits</li><li>Payments on a schedule</li><li>Vesting, with or without a cliff</li><li>Automatic splits between up to 20 people</li></ul>
   <h3>What it can’t do</h3>
-  <ul><li>Settle an argument by itself. You can name a judge who decides. Without one, unapproved money goes back on the refund date.</li><li>See the real world. A contract can’t tell if a design is good. A person has to say so.</li><li>Undo. Once money is released, it’s gone.</li></ul>
+  <ul><li>Settle an argument by itself. You can name a judge who decides. Without one, unapproved money goes back on the refund date.</li><li>See the real world by itself. A person or an oracle has to tell it, and if they’re wrong, so is the contract.</li><li>Undo. Once money is released, it’s gone.</li></ul>
 </div></section>
 </main>
-<footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. MIT license. Chat messages go to an AI model run by Cloudflare. This app doesn’t save them.</p></div></footer>
+<footer><div class="in"><p>By <a href="https://jameskaholau.com/">James Ka Ho Lau</a>. MIT license. Chat messages go to an AI model run by Cloudflare or Anthropic. This app doesn’t save them.</p></div></footer>
 <script type="module" src="game.js"></script>
 <script type="module" src="app.js"></script>
 </body>

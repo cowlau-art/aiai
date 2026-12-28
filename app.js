@@ -1,27 +1,21 @@
 import { invented, swapped } from './src/guard.js';
 import { applyFix, build, restate, sayDuration, sayMoney, seconds, simulate } from './src/index.js';
+import { KINDS } from './src/kinds.js';
+import { NODES, fact, livePrice, price } from './src/oracle.js';
+import { SCENARIOS, SIMPLE } from './src/scenarios.js';
+import { about, cents2 } from './src/shared.js';
 import { trace } from './src/trace.js';
 
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const EXAMPLES = [
-  ['A freelance job', 'Pay Ana $500 when the wireframes are approved, then $1,500 when the site is live. Refund whatever is left after 90 days.'],
-  ['Selling a car', 'The buyer pays the seller 2 ETH when the title is transferred. The agent approves. Refund the buyer after 45 days.'],
-  ['Splitting sales', 'Split every sale 60% to Ana, 30% to Ben and 10% to Cy.'],
-  ['Startup shares', 'Vest 10,000 USDC to Ana over 4 years with a 1 year cliff. I can cancel anytime.'],
-  ['A monthly retainer', 'Pay Ana $2,000 every month for 6 months. I can cancel anytime.'],
-  ['Something missing', 'Pay Ana $500 when the design is approved.'],
-  ['Building a house', 'Ben pays Ana $120,000 when the foundation passes inspection, then $180,000 when the roof is on. Refund Ben after 300 days. 2 of Ben, the architect and the bank approve. Each payment loses 1% for every week after 150 days, up to 10%. Hold back 10% of each payment for 60 days. The engineer settles arguments.', 1],
-  ['Buying a company', 'The buyer pays the founder $800,000 when the company changes hands, then $200,000 when sales reach the target. Refund the buyer after 540 days. 2 of the buyer, the accountant and the lawyer approve. Hold back 15% of each payment for 365 days. The arbitrator settles arguments.', 1],
-  ['Funding a film', 'The studio pays Mia $50,000 when the script is locked, then $250,000 when filming wraps, then $100,000 when the final cut is delivered. Refund the studio after 540 days. 3 of the studio, the producer, the editor and the insurer approve. Each payment loses 2% for every month after 365 days, up to 10%. The guild settles arguments.', 1],
-];
-const EXTRAS = { votes: ['A vote', d => ({ need: 2, who: ['Cara', 'Dev', 'Elena'].filter(x => x !== d.payee && x !== d.payer).concat('the inspector').slice(0, 3) })], late: ['A late penalty', d => { const n = Math.max(1, Math.floor(seconds(d.refundAfter) / 172800)); return { rate: 200, every: { n: 1, unit: n > 14 ? 'week' : 'day' }, after: { n, unit: 'day' }, max: 2000 }; }], hold: ['A holdback', () => ({ part: 1000, for: { n: 30, unit: 'day' } })], judge: ['A judge', d => ['Kim', 'the judge'].find(x => x !== d.payer && x !== d.payee)] };
-const PROMPTS = ['a client is paying me 2k for a website, half when the design is approved and half when it’s live', 'ana, ben and cara are a band and want every sale split evenly', 'what is a smart contract?'];
-const WHY = { 'only payer': 'only the payer can do that', 'only payee': 'only the person being paid can do that', 'only approver': 'only the approver can do that', 'not funded': 'nobody has put the money in yet', 'already funded': 'the money is already in', 'already released': 'that step is already paid', 'too late': 'the refund date has passed', 'too early': 'it isn’t the refund date yet', 'already refunded': 'the refund already went out', 'nothing left': 'there’s nothing left to return', 'nothing due': 'nothing is due yet', 'already cancelled': 'it’s already cancelled', 'already voted': 'they already voted on that step', frozen: 'there’s an argument, so everything has stopped', closed: 'the judge already ended the deal', 'only the two sides': 'only the two sides can do that', 'one argument each': 'each side can only stop the deal once', 'only the judge': 'only the judge can do that', 'nothing to settle': 'nobody is arguing' };
+const EXAMPLES = SIMPLE;
+const EXTRAS = { votes: ['A vote', d => ({ need: 2, who: ['Cara', 'Dev', 'Elena'].filter(x => x !== d.payee && x !== d.payer).concat('the inspector').slice(0, 3) })], late: ['A late penalty', d => { const n = Math.max(1, Math.floor(seconds(d.refundAfter) / 172800)); return { rate: 200, every: { n: 1, unit: n > 14 ? 'week' : 'day' }, after: { n, unit: 'day' }, max: 2000 }; }], hold: ['A holdback', () => ({ part: 1000, for: { n: 30, unit: 'day' } })], weather: ['The weather, from Chainlink', () => ({ max: 30 })], cost: ['Steel prices, from Chainlink', () => ({ thing: 'steel', over: 1000, max: 500 })], judge: ['A judge', d => ['Kim', 'the judge'].find(x => x !== d.payer && x !== d.payee)] };
+const PROMPTS = ['pay me $500 if my flight is more than 2 hours late, i’ll pay 25 for it', 'a client is paying me 2k for a website, half when the design is approved and half when it’s live', 'ana lends me $1,000 and i leave 1 eth. i pay back 1,100 in 30 days', 'what is a smart contract?'];
+const WHY = { 'only payer': 'only the payer can do that', 'only payee': 'only the person being paid can do that', 'only approver': 'only the approver can do that', 'not funded': 'nobody has put the money in yet', 'already funded': 'the money is already in', 'already released': 'that step is already paid', 'too late': 'the refund date has passed', 'too early': 'it isn’t the refund date yet', 'already refunded': 'the refund already went out', 'nothing left': 'there’s nothing left to return', 'nothing due': 'nothing is due yet', 'already cancelled': 'it’s already cancelled', 'already voted': 'they already voted on that step', frozen: 'there’s an argument, so everything has stopped', closed: 'the judge already ended the deal', 'only the two sides': 'only the two sides can do that', 'one argument each': 'each side can only stop the deal once', 'only the judge': 'only the judge can do that', 'nothing to settle': 'nobody is arguing', 'old price': 'Chainlink’s price is more than three hours old, and the contract won’t guess', 'no price': 'Chainlink has no price', 'only Chainlink': 'that didn’t come from Chainlink', 'the loan is healthy': 'the loan isn’t late and the ETH is still worth enough', 'price moved': 'the price moved past what they asked for', 'over the daily limit': 'that’s over the daily limit', 'closed ': '' };
 const up = s => s[0].toUpperCase() + s.slice(1), low = s => s === 'You' ? 'you' : s;
 let R, sim, log = [], ran = null;
 
 function read() {
-  const text = $('deal').value; R = build(text);
+  const text = $('deal').value; mark([...document.querySelectorAll('#shelf [data-s]')].find(b => SCENARIOS[b.dataset.s].text === text)); R = build(text);
   let h = '', at = 0;
   for (const s of R.spans) { if (s.start < at) continue; h += esc(text.slice(at, s.start)) + `<span class="${s.type}">${esc(text.slice(s.start, s.end))}</span>`; at = s.end; }
   $('ink').innerHTML = h + esc(text.slice(at)) + '\u200b';
@@ -44,8 +38,11 @@ function code() {
 
 const money = a => sayMoney(a, R.deal.asset);
 const when = t => { if (!t) return 'Start'; const d = Math.floor(t / 86400); return d ? `Day ${d.toLocaleString('en-US')}` : `Hour ${Math.floor(t / 3600)}`; };
-function reset() { sim = simulate(R.deal); log = []; ran = null; draw(); }
-function note(text, no) { log.unshift({ t: sim.state.now, text, no }); log.length = Math.min(log.length, 9); }
+let oracle = { liars: 0, wrongSource: false, quiet: false, eth: 3000, last: null }; const isKind = () => !!KINDS[R.deal.kind], priceMode = () => KINDS[R.deal.kind]?.oracle === 'price';
+function tick() { if (priceMode() && !oracle.quiet) { oracle.last = price(oracle.eth, oracle); sim.feed(BigInt(Math.round(oracle.last.value * 1e8))); } }
+function reset() { sim = simulate(R.deal); log = []; ran = null; Object.assign(oracle, { liars: 0, wrongSource: false, quiet: false, last: null }); tick(); draw(); }
+const now = () => (sim.state || sim.S).now;
+function note(text, no) { log.unshift({ t: now(), text, no }); log.length = Math.min(log.length, 9); }
 
 function acts() { // who can press what
   const d = R.deal, a = {}, add = (who, label, go, fn) => (a[who] ??= []).push({ label, go, fn });
@@ -67,7 +64,38 @@ function acts() { // who can press what
   return a;
 }
 let A = {};
+// The nine bigger kinds describe their own people, buttons and state, so one drawing works for all of them.
+function drawKind() {
+  const S = sim.S, moves = sim.moves(); A = {}; for (const m of moves) (A[m.who] ??= []).push({ label: m.label, fn: m.fn, go: () => sim.go(m) });
+  const names = [...new Set([...sim.people, ...Object.keys(A)])], net = n => [S.net[n] && `${S.net[n] > 0n ? '+' : '−'}${cents2(S.net[n] < 0n ? -S.net[n] : S.net[n])}`, S.netEth[n] && `${S.netEth[n] > 0n ? '+' : '−'}${about(S.netEth[n] < 0n ? -S.netEth[n] : S.netEth[n])}`].filter(Boolean).join(', ');
+  const vault = `<div class="p k"><header><b>The contract</b><i>${sim.holds && S.coins ? '' : [S.usd || !S.eth ? cents2(S.usd) : '', S.eth ? about(S.eth) : ''].filter(Boolean).join(' + ')}</i></header><p>${sim.lines().map(esc).join('<br>')}</p></div>`;
+  const cards = names.map((n, i) => { const due = [S.owed[n] && cents2(S.owed[n]), S.owedEth[n] && about(S.owedEth[n])].filter(Boolean).join(' and '), has = sim.holds?.(n); return `<div class="p ${n === 'A stranger' ? 's' : ''}"><header><b>${esc(up(n))}</b><i>${esc(net(n))}</i></header>${has && n !== 'A stranger' ? `<p>${esc(has)}</p>` : ''}${due ? `<p>${due} is ready to take out.</p>` : ''}${A[n] ? `<div class="a">${A[n].map((b, j) => `<button data-a="${i}:${j}">${esc(b.label)}</button>`).join('')}</div>` : ''}</div>`; });
+  $('who').innerHTML = cards[0] + vault + cards.slice(1).join(''); $('who').dataset.names = JSON.stringify(names);
+  clock(sim.jumps, sim.jumps.length ? 'Skip ahead to see what changes.' : 'This one has no deadlines.');
+}
+function clock(jumps, text) { $('clock').innerHTML = `<b>${when(now())}</b><p>${text}</p><div class="a">${jumps.map(([l, n]) => `<button data-t="${n}">Skip ${l}</button>`).join('')}<button data-r>Start over</button></div>${ran && ran.label ? '<p><a href="#trace">See what the contract just checked ↓</a></p>' : ''}`; }
+function finish(d) { $('log').innerHTML = log.map(l => `<li class="${l.no ? 'no' : ''}"><span>${when(l.t)}</span><span>${esc(l.text)}</span></li>`).join(''); $('flow').innerHTML = flow(d); drawOracle(); show(); }
+
+// ---- Chainlink, for the deals that need something from outside
+function drawOracle() {
+  const pm = priceMode(), facts = sim.facts, box = $('oracle'); box.hidden = !(pm || facts); if (box.hidden) return; sim.refresh?.(); const o = oracle.last, L = oracle.liars;
+  const cell = i => { const v = o?.says[i]; return `<i class="${o ? o.lied[i] ? 'lie' : v !== o.value && !pm ? 'no' : '' : 'no'}">${o ? pm ? Math.round(v).toLocaleString('en-US') : v === o.value ? '✓' : '✕' : ''}</i>`; };
+  const told = !o ? pm ? 'No price yet.' : 'The contract can’t look anything up. Tell the nodes what happened, and see if it gets through.' : pm ? oracle.quiet ? 'The network has gone quiet. The contract refuses a price older than three hours.' : `The middle answer wins: <b>$${o.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${L > 3 ? ' Most of the nodes are lying, so the price is wrong and the contract believes it.' : L ? ` ${L === 1 ? 'One liar doesn’t' : L + ' liars don’t'} change it.` : ''}` : o.text;
+  box.innerHTML = `<div class="or1"><h3>Chainlink</h3><p>${pm ? 'Seven nodes each give the price of ETH.' : `Seven nodes each look it up. Five have to match.`}</p><div class="nodes">${Array.from({ length: NODES }, (_, i) => cell(i)).join('')}</div><p class="told" aria-live="polite">${told}</p></div>
+  <div class="or2">${pm ? `<label>Price of ETH <output>$${oracle.eth.toLocaleString('en-US')}</output><input id="ethp" type="range" min="200" max="8000" step="50" value="${oracle.eth}"></label><div class="a"><button data-live>Use the real price now</button></div>` : `<p><b>What happened out there?</b></p><div class="a">${facts.map((f, i) => `<button data-f="${i}">${esc(f.label)}</button>`).join('')}</div>`}
+  <label>Nodes that lie <output>${L}</output><input id="liars" type="range" min="0" max="7" value="${L}"></label><label class="ck"><input id="odd" type="checkbox" ${(pm ? oracle.quiet : oracle.wrongSource) ? 'checked' : ''}> ${pm ? 'The network stops answering' : 'The website they all read is wrong'}</label></div>`;
+}
+$('oracle').oninput = e => { const t = e.target; if (t.id === 'ethp') { oracle.eth = Number(t.value); t.previousElementSibling.textContent = '$' + oracle.eth.toLocaleString('en-US'); } else if (t.id === 'liars') { oracle.liars = Number(t.value); t.previousElementSibling.textContent = t.value; } };
+$('oracle').onchange = e => { const t = e.target, id = t.id; if (id === 'odd') oracle[priceMode() ? 'quiet' : 'wrongSource'] = t.checked; if (!priceMode()) oracle.last = null; ran = null; tick(); draw(); $(id)?.focus({ preventScroll: true }); };
+$('oracle').onclick = async e => { const b = e.target.closest('button'); if (!b) return;
+  if ('live' in b.dataset) { b.disabled = true; b.textContent = 'Asking Chainlink…'; try { const x = await livePrice(); oracle.eth = Math.round(x.price * 100) / 100; oracle.quiet = false; tick(); note(`Chainlink’s real feed on the Sepolia test network says $${x.price.toLocaleString('en-US', { maximumFractionDigits: 2 })}. It was updated ${new Date(x.at * 1000).toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`); } catch { note('Couldn’t reach the test network. Try again in a moment.', true); } ran = null; return draw(); }
+  const i = Number(b.dataset.f), f = sim.facts[i], v = f.args[1], same = f.quiet ? 'arrived' : v, other = f.quiet ? 'not there' : f.lie, o = fact(same, other, oracle), say = x => f.quiet ? x : sim.tell([f.args[0], x]); oracle.last = o;
+  if (o.value === null) { o.text = `The nodes don’t agree, so nothing is sent. The contract keeps waiting.`; ran = null; note('Chainlink’s nodes didn’t agree. Nothing was sent.', true); }
+  else if (f.quiet && o.value !== 'arrived') { o.text = 'The nodes agree it hasn’t arrived, so there’s nothing to send.'; ran = null; note('Chainlink says it hasn’t arrived.', true); }
+  else { const r = sim.onReport ? sim.onReport('Chainlink', f.args[0], f.quiet ? v : o.value) : sim.go({ who: 'Chainlink', fn: 'onReport', args: [f.args[0], f.quiet ? v : o.value] }), wrong = o.value !== same; o.text = `${o.says.filter(x => x === o.value).length} of 7 say <b>${esc(say(o.value))}</b>, so it goes to the contract.${wrong ? oracle.wrongSource ? ' <strong>It’s wrong.</strong> Every honest node read the same bad website, and nothing here can catch that. That’s why big deals add a judge.' : ' <strong>It’s a lie.</strong> With this many bad nodes, the contract can’t tell.' : ''}`; ran = { fn: 'onReport', r, who: 'Chainlink', label: say(o.value) }; note(r.ok ? r.say : `Refused: ${WHY[r.why] || r.why}.`, !r.ok); }
+  draw(); document.querySelector(`[data-f="${i}"]`)?.focus({ preventScroll: true }); };
 function draw() {
+  if (isKind()) { drawKind(); return finish(R.deal); }
   const d = R.deal, s = sim.state; A = acts();
   const top = d.kind === 'split' ? (s.received || 1n) : sim.total, pct = x => Number(x * 1000n / top) / 10 + '%';
   const names = d.kind === 'split' ? d.shares.map(x => x.to) : [...new Set([d.payer, d.payee, ...(d.kind === 'project' ? [...sim.voters, d.judge] : [d.approver])].filter(Boolean)), 'A stranger'], P = d.kind === 'project';
@@ -77,17 +105,18 @@ function draw() {
   $('who').innerHTML = d.kind === 'split' ? vault + cards.join('') : cards[0] + vault + cards.slice(1).join('');
   $('who').dataset.names = JSON.stringify(names);
   const jumps = d.kind === 'split' ? [] : P ? [...new Map([{ n: 1, unit: 'day' }, d.late?.every, d.hold?.for, d.late?.after, d.refundAfter].filter(Boolean).sort((a, b) => seconds(a) - seconds(b)).map(x => [seconds(x), [sayDuration(x), seconds(x)]])).values()] : d.kind === 'escrow' ? [['1 day', 86400], [sayDuration(d.refundAfter), seconds(d.refundAfter)]] : d.kind === 'installments' ? [['1 day', 86400], [sayDuration(d.every), seconds(d.every)]] : [['30 days', 2592000], ['1 year', 31536000]];
-  $('clock').innerHTML = `<b>${when(s.now)}</b>` + (jumps.length ? `<p>${s.fundedAt === null ? 'The clock on the deal starts when the money goes in.' : P || d.kind === 'escrow' ? `Refund date: day ${Math.round((s.fundedAt + seconds(d.refundAfter)) / 86400).toLocaleString('en-US')}` : 'Skip ahead to see what comes due.'}</p>` : '<p>A split has no clock. Money can come in and go out at any time.</p>') + `<div class="a">${jumps.map(([l, n]) => `<button data-t="${n}">Skip ${l}</button>`).join('')}<button data-r>Start over</button></div>${ran && ran.label ? '<p><a href="#trace">See what the contract just checked ↓</a></p>' : ''}`;
-  $('log').innerHTML = log.map(l => `<li class="${l.no ? 'no' : ''}"><span>${when(l.t)}</span><span>${esc(l.text)}</span></li>`).join('');
-  $('flow').innerHTML = flow(d); show();
+  $('clock').innerHTML = `<b>${when(s.now)}</b>` + (jumps.length ? `<p>${s.fundedAt === null ? 'The clock on the deal starts when the money goes in.' : P || d.kind === 'escrow' ? `Refund date: day ${Math.round((P ? sim.end() : s.fundedAt + seconds(d.refundAfter)) / 86400).toLocaleString('en-US')}` : 'Skip ahead to see what comes due.'}</p>` : '<p>A split has no clock. Money can come in and go out at any time.</p>') + `<div class="a">${jumps.map(([l, n]) => `<button data-t="${n}">Skip ${l}</button>`).join('')}<button data-r>Start over</button></div>${ran && ran.label ? '<p><a href="#trace">See what the contract just checked ↓</a></p>' : ''}`;
+  finish(d);
 }
 function state(d, s) { // one line per step of a project
   if (s.closed) return 'The judge ended the deal.';
-  return (s.frozenAt !== null ? `<b>Stopped.</b> ${esc(up(d.judge))} has 30 days to decide.<br>` : '') + d.milestones.map((m, i) => `${esc(up(m.when))}: ${s.released[i] ? s.heldPart[i] ? `paid, with ${money(s.heldPart[i])} held until day ${Math.ceil(s.heldUntil[i] / 86400)}` : 'paid' : d.votes ? `${s.votes[i].length} of ${d.votes.need} votes` : 'waiting'}`).join('<br>') + (d.late && sim.penalty() ? `<br>Late penalty now: ${sim.penalty() / 100}%` : '');
+  return (s.frozenAt !== null ? `<b>Stopped.</b> ${esc(up(d.judge))} has 30 days to decide.<br>` : '') + d.milestones.map((m, i) => `${esc(up(m.when))}: ${s.released[i] ? s.heldPart[i] ? `paid, with ${money(s.heldPart[i])} held until day ${Math.ceil(s.heldUntil[i] / 86400)}` : 'paid' : d.votes ? `${s.votes[i].length} of ${d.votes.need} votes` : 'waiting'}`).join('<br>') + (d.late && sim.penalty() ? `<br>Late penalty now: ${sim.penalty() / 100}%` : '') + (d.weather && s.extraDays ? `<br>Bad weather: every deadline is ${s.extraDays} day${s.extraDays === 1 ? '' : 's'} later` : '') + (d.cost ? `<br>${up(d.cost.thing)} up ${s.rise / 100}%. Some extra is locked up in case it climbs.` : '');
 }
 
 // ---- inside the contract: the path the money takes, and the lines that just ran
 function flow(d) {
+  const li = ([t, sub, lit, no]) => `<li class="${lit ? 'lit' : no ? 'no' : ''}"><b>${esc(t)}</b><span>${esc(sub)}</span></li>`, out = (n, side) => `<ol>${n.map(li).join('')}</ol>${side.length ? `<ul aria-label="Other ways it can go"><li class="or">or</li>${side.map(li).join('')}</ul>` : ''}`;
+  if (isKind()) { const on = ([t, sub, w]) => { const x = typeof w === 'function' ? ran && w(ran.r) : w, hit = !!ran && [].concat(x || []).includes(ran.fn); return [t, sub, hit && ran.r.ok, hit && !ran.r.ok]; }; return out(sim.flow.map(on), sim.side.map(on)); }
   const f = ran?.fn, ok = ran?.r.ok, n = [], side = [], add = (t, sub, lit, no) => n.push([t, sub, lit, no]);
   if (d.kind === 'split') { add('A sale comes in', 'any amount', f === 'in'); add('The contract splits it', d.shares.map(x => x.bps ? x.bps / 100 + '%' : '').filter(Boolean).join(' / ') || 'by share', f === 'in' || f === 'release'); add('Each person collects', 'whenever they like', f === 'release' && ok, f === 'release' && !ok); }
   else {
@@ -95,21 +124,22 @@ function flow(d) {
     if (d.milestones) {
       add(d.votes ? `${d.votes.need} of ${d.votes.who.length} vote yes` : `${up(d.approver)} approve${d.approver === 'You' ? '' : 's'}`, 'a person has to say it’s done', ap && ok, ap && !ok);
       if (d.late) add('Late?', `minus ${d.late.rate / 100}% a ${d.late.every.unit}`, go && ran.r.cut > 0n); if (d.hold) add('Hold some back', `${d.hold.part / 100}% for ${sayDuration(d.hold.for)}`, go && ran.r.keep > 0n);
-      add(`${up(d.payee)} ${d.payee === 'You' ? 'get' : 'gets'} paid`, d.kind === 'project' ? 'ready to take out any time' : 'by itself', go); side.push(['Refund date passes', `${low(d.payer)} can take back the rest`, f === 'refund' && ok, f === 'refund' && !ok]); if (d.judge) side.push(['Someone argues', `${low(d.judge)} decides`, ['freeze', 'rule'].includes(f) && ok, ['freeze', 'rule'].includes(f) && !ok]);
+      add(`${up(d.payee)} ${d.payee === 'You' ? 'get' : 'gets'} paid`, d.kind === 'project' ? 'ready to take out any time' : 'by itself', go); side.push(['Refund date passes', `${low(d.payer)} can take back the rest`, f === 'refund' && ok, f === 'refund' && !ok]); if (d.weather || d.cost) side.push(['Chainlink reports', [d.weather && 'weather moves the dates', d.cost && `${d.cost.thing} changes the price`].filter(Boolean).join(', '), f === 'onReport' && ok, f === 'onReport' && !ok]); if (d.judge) side.push(['Someone argues', `${low(d.judge)} decides`, ['freeze', 'rule'].includes(f) && ok, ['freeze', 'rule'].includes(f) && !ok]);
     } else { add('Time passes', 'the contract counts it', f === 'wait'); add(`${up(d.payee)} ${d.payee === 'You' ? 'collect' : 'collects'}`, 'what’s been earned', f === 'claim' && ok, f === 'claim' && !ok); if (d.cancel) side.push([`${up(d.payer)} cancel${d.payer === 'You' ? '' : 's'}`, 'the rest goes back', f === 'cancel' && ok, f === 'cancel' && !ok]); }
   }
-  const li = ([t, sub, lit, no]) => `<li class="${lit ? 'lit' : no ? 'no' : ''}"><b>${esc(t)}</b><span>${esc(sub)}</span></li>`;
-  return `<ol>${n.map(li).join('')}</ol>${side.length ? `<ul aria-label="Other ways it can go"><li class="or">or</li>${side.map(li).join('')}</ul>` : ''}`;
+  return out(n, side);
 }
-const MARK = { yes: '✓', no: '✕', wait: '…', skipped: '' };
+const MARK = { yes: '✓', nope: '–', no: '✕', wait: '…', skipped: '' };
 function show() {
   const rows = ran && trace(R.code, ran.fn, ran.r); if (!rows) { $('trace').innerHTML = '<p>Press any button above. You’ll see every check the contract runs, in order, on the real line of code.</p>'; return; }
-  const { r, who, label } = ran, end = !r.ok ? 'Refused. Nothing changed, and no money moved.' : r.vote ? 'The vote counts. It isn’t enough yet, so no money moves.' : 'Every check passed, so the contract did it. Nobody had to be asked.';
-  $('trace').innerHTML = `<p><b>${esc(up(who))}</b> pressed “${esc(label)}”</p><ol>${rows.map((x, i) => `<li class="${x.state}" style="--i:${i}"><i>${x.check ? MARK[x.state] : x.state === 'yes' ? '→' : ''}</i><span>${esc(x.text)}</span><code><small>${x.line}</small>${esc(x.code)}</code></li>`).join('')}</ol><p class="end ${r.ok ? '' : 'no'}" style="--i:${rows.length}">${end}</p>`;
+  const { r, who, label } = ran, end = !r.ok ? 'Refused. Nothing changed, and no money moved.' : r.vote ? 'The vote counts. It isn’t enough yet, so no money moves.' : who === 'Chainlink' ? 'Every check passed, so the contract wrote it down and acted on it.' : 'Every check passed, so the contract did it. Nobody had to be asked.';
+  $('trace').innerHTML = `<p><b>${esc(up(who))}</b> ${who === 'Chainlink' ? 'reported' : 'pressed'} “${esc(label)}”</p><ol>${rows.map((x, i) => `<li class="${x.state}" style="--i:${i}"><i>${x.check ? MARK[x.state] : x.state === 'yes' ? '→' : ''}</i><span>${esc(x.text)}</span><code><small>${x.line}</small>${esc(x.code)}</code></li>`).join('')}</ol><p class="end ${r.ok ? '' : 'no'}" style="--i:${rows.length}">${end}</p>`;
 }
 
-const pick = x => EXAMPLES.map(([n, , big], i) => !!big === x ? `<button data-e="${i}">${n}</button>` : '').join('');
-$('ex').innerHTML = `<span>Simple</span>${pick(false)}<span>Complicated</span>${pick(true)}`;
+$('ex').innerHTML = EXAMPLES.map(([n], i) => `<button data-e="${i}">${n}</button>`).join('');
+$('shelf').innerHTML = SCENARIOS.map((x, i) => `<button data-s="${i}"><small>${x.cat}${x.link ? '<em>Chainlink</em>' : ''}</small><b>${x.name}</b><span>${x.why}</span></button>`).join('');
+$('shelf').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; $('deal').value = SCENARIOS[b.dataset.s].text; chatting = true; read(); mark(b); $('deal').scrollIntoView({ block: 'center' }); };
+const mark = b => { document.querySelectorAll('#shelf [aria-pressed]').forEach(x => x.removeAttribute('aria-pressed')); b?.setAttribute('aria-pressed', 'true'); };
 $('more').onclick = e => { const k = e.target.closest('[data-x]')?.dataset.x; if (!k) return; const d = { ...R.deal }, all = Object.keys(EXTRAS), have = all.every(x => d[x]), set = (x, on) => { if (!on) delete d[x]; else d[x] ??= EXTRAS[x][1](d); };
   if (k === 'all') all.forEach(x => set(x, !have)); else set(k, !d[k]); if (d.votes) delete d.approver; else d.approver ??= d.payer; d.kind = all.some(x => d[x]) ? 'project' : 'escrow';
   $('deal').value = restate(d); read(); document.querySelector(`[data-x="${k}"]`)?.focus({ preventScroll: true }); };
@@ -119,15 +149,16 @@ $('notes').onclick = e => { const b = e.target.closest('[data-fix]'); if (b) { $
 $('out').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
   if ('r' in D) return reset();
-  if (D.t) { sim.wait(Number(D.t)); note(b.textContent.replace('Skip', 'Skipped')); ran = { fn: 'wait', r: { ok: true } }; }
+  if (D.t) { sim.wait(Number(D.t)); tick(); note(b.textContent.replace('Skip', 'Skipped')); ran = { fn: 'wait', r: { ok: true } }; }
   else if (D.in) { sim.deposit(BigInt(D.in)); note(`A customer paid ${money(D.in)}.`); ran = { fn: 'in', r: { ok: true } }; }
   else if (D.a) {
     const [i, j] = D.a.split(':'), n = JSON.parse($('who').dataset.names)[i], B = A[n][j], r = B.go(); ran = { fn: B.fn, r, who: n, label: B.label };
     if (!r.ok) note(`Refused: ${WHY[r.why] || r.why}.`, true);
+    else if (r.say) note(r.say);
     else if (r.vote) note(`${up(n)} voted yes. That’s ${r.vote} of ${R.deal.votes.need}.`);
     else if (r.froze) note(`${up(n)} stopped the deal. ${up(R.deal.judge)} has to decide.`); else if (r.thawed) note('The judge never answered, so the deal starts again.');
     else if (B.fn === 'rule') note(`${up(n)} gave ${money(r.amount)} to ${low(R.deal.payee)} and ${money(r.rest)} to ${low(R.deal.payer)}.`);
-    else if (R.deal.kind === 'project' && B.fn === 'approve') note(`Approved. ${money(r.amount)} is ready for ${low(r.to)}.${r.cut ? ` ${money(r.cut)} came off for being ${r.penalty / 100}% late.` : ''}${r.keep ? ` ${money(r.keep)} is held back.` : ''}`);
+    else if (R.deal.kind === 'project' && B.fn === 'approve') note(`Approved. ${money(r.amount)} is ready for ${low(r.to)}.${r.cut ? ` ${money(r.cut)} came off for being late.` : ''}${r.extra ? ` That includes ${money(r.extra)} for ${R.deal.cost.thing}.` : ''}${r.keep ? ` ${money(r.keep)} is held back.` : ''}`);
     else if (r.credit) note(`${money(r.amount)} is ready for ${low(r.to)} to take out.`);
     else note(r.to ? `${money(r.amount)} went to ${low(r.to)}.` : `${up(n)} put in ${money(r.amount)}.`);
   } else return;
@@ -139,7 +170,7 @@ $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.
 $('deal').value = EXAMPLES[0][1]; read();
 
 // ---- the chat. The AI proposes a sentence, build() decides if it's a deal.
-const said = []; let asked = '', busy = false;
+const said = [], turns = []; let asked = '', busy = false;
 const bubble = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; $('talk').append(d); $('talk').scrollTop = 1e9; return d; };
 const chips = list => `<div class="fx">${list.map(([t, k, v]) => `<button type="button" data-${k}="${esc(v)}">${esc(t)}</button>`).join('')}</div>`;
 function present(deal, lead) { // show what the checker made of a sentence
@@ -152,13 +183,13 @@ function present(deal, lead) { // show what the checker made of a sentence
 }
 async function send(text) {
   text = text.trim(); if (!text || busy) return; busy = true; $('ask').querySelector('button').disabled = true;
-  bubble('me', esc(text)); said.push(text); $('msg').value = ''; grow();
+  bubble('me', esc(text)); said.push(text); turns.push({ who: 'person', text }); $('msg').value = ''; grow();
   const exact = build(text); // already an exact deal: no AI needed
   if (exact.deal && !exact.issues.some(i => i.level === 'error')) present(text);
   else {
     const wait = bubble('ai dots', '<i></i><i></i><i></i>'); let a;
-    try { const r = await fetch('/api/aiai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: text, deal: chatting ? $('deal').value : '', asked }) }); a = await r.json(); if (!r.ok && !a.error) a = { error: 'Something went wrong.' }; } catch { a = { error: 'I can’t reach the AI right now.' }; }
-    wait.remove();
+    try { const r = await fetch('/api/aiai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: text, deal: chatting ? $('deal').value : '', asked, history: turns.slice(-6) }) }); a = await r.json(); if (!r.ok && !a.error) a = { error: 'Something went wrong.' }; } catch { a = { error: 'I can’t reach the AI right now.' }; }
+    wait.remove(); if (a.reply) turns.push({ who: 'you', text: a.reply });
     if (a.error) bubble('ai er', `${esc(a.error)} You can still write an exact deal, like “Pay Ana $500 when the design is approved. Refund me after 30 days.”`);
     else if (a.deal) { chatting = true; present(a.deal, a.reply); }
     else bubble('ai', esc(a.reply));
@@ -194,7 +225,7 @@ const USES = [
   ['The one who’s paying', 'If the work never shows up, you take your money back on the date you set. That’s easier to agree to than a deposit.', 0, '#e8eef6'],
 ];
 $('uses').innerHTML = USES.map(([t, d, e, b]) => `<article style="--b:${b}"><h3>${t}</h3><p>${d}</p><button data-use="${e}">Try this deal</button></article>`).join('');
-$('uses').onclick = e => { const b = e.target.closest('[data-use]'); if (b) { $('deal').value = EXAMPLES[b.dataset.use][1]; read(); $('write').scrollIntoView(); } };
+$('uses').onclick = e => { const b = e.target.closest('[data-use]'); if (b) { $('deal').value = (b.dataset.use[0] === 's' ? SCENARIOS[b.dataset.use.slice(1)].text : EXAMPLES[b.dataset.use][1]); read(); $('write').scrollIntoView(); } };
 
 // ---- install as an app, where the browser offers it
 let ask; addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; $('install').hidden = false; });

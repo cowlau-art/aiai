@@ -1,10 +1,12 @@
 // Say a deal back in plain English, built from the parsed structure and not from what was typed.
 // test/roundtrip.test.js checks that parsing this sentence gives exactly the same deal.
+import { KINDS } from './kinds.js';
 import { restateExtras } from './project.js';
 import { sayDuration, sayMoney } from './units.js';
 const lo = who => who === 'You' ? 'you' : who, up = who => who[0].toUpperCase() + who.slice(1);
 const v = (who, one, many) => who === 'You' ? many : one;
 export function restate(d) {
+  if (KINDS[d.kind]) return KINDS[d.kind].restate(d);
   const $ = a => sayMoney(a, d.asset), stop = d.cancel ? ` ${up(d.payer)} can cancel.` : '';
   if (d.kind === 'split') {
     const names = d.shares.map(s => lo(s.to)), list = a => a.slice(0, -1).join(', ') + ' and ' + a.at(-1), cur = d.asset === 'eth' ? 'ETH' : 'USDC';

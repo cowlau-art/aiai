@@ -1,5 +1,7 @@
 // Plain English in, a structured deal out. No language model: a small grammar that refuses what it doesn't
 // understand. Every word has to be used by a rule or be harmless filler. Anything left over stops the build.
+import { kindOf } from './kinds.js';
+import { read } from './shared.js';
 import { extras, problems } from './project.js';
 import { DUR, MONEY, UNIT, parseDuration, parseMoney, periodsIn } from './units.js';
 
@@ -16,6 +18,7 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const tidy = input => String(input).normalize('NFKC').replace(/'/g, '’').replace(/[^\S\n]|\n/g, ' ');
 // The bigger clauses come out first. What's left has to be a complete deal by itself.
 export function parse(input) {
+  const kind = kindOf(tidy(input)); if (kind) return read(kind, tidy(input));
   const x = extras(tidy(input)); if (!x.any) return base(input);
   const r = base(x.rest), spans = [...r.spans, ...x.spans].sort((a, b) => a.start - b.start), add = t => r.issues.push({ level: 'error', text: t });
   if (x.found.votes) r.issues = r.issues.filter(i => !/^You didn’t say who approves/.test(i.text));

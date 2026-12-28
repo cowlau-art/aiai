@@ -65,7 +65,7 @@ def problems(answer, want):
 
 
 def main():
-    base = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "https://jameskaholau.com"
+    base = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "https://aiai.jameskaholau.com"
     cases = [json.loads(line) for line in (HERE / "cases.jsonl").read_text().splitlines() if line.strip()]
     passed = 0
     for case in cases:
