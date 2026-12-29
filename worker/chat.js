@@ -7,22 +7,14 @@ import { invented, strangers, swapped } from '../src/guard.js';
 const NO_THINKING = { chat_template_kwargs: { enable_thinking: false } };
 const LOW_EFFORT = { reasoning_effort: 'low' };
 
-// Open models on Cloudflare's free plan, best first. If one is busy or retired, the next one answers.
+// Open models that run on Cloudflare's free allowance. Gemma did best on evals/cases.jsonl in December 2026.
+// If it's busy or retired, the next one answers.
 const NOW = [
   { id: '@cf/google/gemma-4-26b-a4b-it', name: 'Gemma 4 26B', options: NO_THINKING },
   { id: '@cf/openai/gpt-oss-20b', name: 'gpt-oss 20B', options: LOW_EFFORT },
 ];
 // The oldest chat model still running there, from December 2023.
 const IN_2023 = [{ id: '@cf/mistral/mistral-7b-instruct-v0.2-lora', name: 'Mistral 7B Instruct v0.2', options: {} }];
-const TRIAL = {
-  gemma: NOW[0],
-  oss20: NOW[1],
-  oss120: { id: '@cf/openai/gpt-oss-120b', name: 'gpt-oss 120B', options: LOW_EFFORT },
-  qwen: { id: '@cf/qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', options: NO_THINKING },
-  nemo: { id: '@cf/nvidia/nemotron-3-120b-a12b', name: 'Nemotron 3 120B', options: NO_THINKING },
-  glm: { id: '@cf/zai-org/glm-4.7-flash', name: 'GLM 4.7 Flash', options: NO_THINKING },
-  small: { id: '@cf/mistralai/mistral-small-3.1-24b-instruct', name: 'Mistral Small 3.1', options: {} },
-};
 
 const TIMEOUT = 20000;
 const MOST_LETTERS = { message: 600, deal: 2000, asked: 300, turn: 300 };
@@ -135,7 +127,7 @@ export async function chat(request, env) {
   const energy = body.about === 'energy';
   const system = energy ? ENERGY : SYSTEM;
   const { user, heard } = conversation({ ...body, message });
-  for (const model of TRIAL[body.trial] ? [TRIAL[body.trial]] : old ? IN_2023 : NOW) {
+  for (const model of old ? IN_2023 : NOW) {
     try {
       const raw = await ask(env, model, system, user);
       let answer = readAnswer(raw);
@@ -145,7 +137,6 @@ export async function chat(request, env) {
       if (answer?.deal || answer?.reply) return json({ ...answer, model: model.name });
     } catch (error) {
       console.log(model.id, String(error).slice(0, 200));
-      if (body.trial) return json({ error: String(error).slice(0, 300) }, 503);
     }
   }
   return json({ error: 'The AI is busy or has used up today’s free allowance.' }, 503);

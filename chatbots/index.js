@@ -31,7 +31,7 @@ export const VERSIONS = [
     name: 'It can write',
     model: 'FLAN-T5 base, 250 million parameters',
     how: 'It sees three examples and writes the whole contract sentence itself.',
-    limit: 'It makes things up with total confidence, and it forgets you after every message.',
+    limit: 'Mostly it repeats you back or makes something up, and it forgets you after every message.',
     megabytes: flan.MEGABYTES,
     code: CODE + 'chatbots/2022.js',
     create: flan.create,
@@ -48,7 +48,8 @@ export const VERSIONS = [
   {
     id: 'now',
     name: 'Now',
-    model: '',
+    model:
+      'Gemma 4 26B from Google, free to use under Apache 2.0. It tied for best of the four current open models I tested, and was twice as fast as the other',
     how: 'It knows every kind of contract here. If the checker refuses a sentence, it reads the reason and tries again.',
     limit: 'It can still get a detail wrong, so read the terms before you use them.',
     code: CODE + 'worker/chat.js',

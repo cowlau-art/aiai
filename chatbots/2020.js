@@ -92,6 +92,7 @@ export function create({ onProgress } = {}) {
         const { answer, score } = await read(FIELDS[name].about, text);
         slots[name] = score >= SURE ? FIELDS[name].clean(answer) : null;
       }
+      if (slots.payee === slots.payer) slots.payee = null; // nobody pays themselves
       return next();
     },
   };

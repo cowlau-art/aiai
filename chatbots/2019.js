@@ -34,6 +34,7 @@ const EXAMPLES = {
   split: [
     'split every sale between ana and ben',
     'split revenue 60 40',
+    'split sales 70 to me and 30 to my partner',
     'divide the money equally between us',
     'share the royalties between the band',
     'everyone gets an equal share',

@@ -1,3 +1,5 @@
+import { setupSwitch } from './chatbots/switch.js';
+import { SCORES } from './chatbots/scores.js';
 import { invented, strangers, swapped } from './src/guard.js';
 import { applyFix, build, restate, sayDuration, sayMoney, seconds, simulate } from './src/index.js';
 import { setup, unwrap } from './src/handoff.js';
@@ -744,6 +746,33 @@ function present(deal, lead) {
     );
   }
 }
+let showProgress = () => {};
+const chatbot = setupSwitch({
+  bar: $('years'),
+  about: $('era'),
+  compare: $('versus'),
+  scores: SCORES,
+  lastMessage: () => $('msg').value.trim() || said.at(-1) || PROMPTS[1],
+  check(deal) {
+    const { ok, issues } = build(deal);
+    const problem = issues.find(i => i.level === 'error') || issues.find(i => i.level === 'question');
+    return {
+      ok,
+      text: ok ? 'The checker accepts this.' : `The checker says: ${problem?.text ?? 'this isn’t a deal.'}`,
+    };
+  },
+  onChange(version) {
+    chatbot.restart((done, all) => showProgress(done, all));
+    chatting = false;
+    asked = '';
+    own = null;
+    turns.length = 0;
+    said.length = 0;
+    $('own').hidden = version.id !== 'now';
+    $('talk').innerHTML = '';
+    greet();
+  },
+});
 let own = null; // set while someone is using their own AI
 async function send(text) {
   text = own ? unwrap(text) : text.trim();
@@ -755,23 +784,22 @@ async function send(text) {
   turns.push({ who: 'person', text });
   $('msg').value = '';
   grow();
+  const modern = chatbot.version.id === 'now';
   const exact = build(text); // already an exact deal: no AI needed
-  if (exact.deal && (own || !exact.issues.some(i => i.level === 'error'))) {
+  if ((modern || own) && exact.deal && (own || !exact.issues.some(i => i.level === 'error'))) {
     chatting = true;
     present(text);
   } else {
     const wait = bubble('ai dots', '<i></i><i></i><i></i>');
+    showProgress = (done, all) => {
+      wait.className = 'ai';
+      wait.textContent = `Downloading the ${chatbot.version.id} model: ${Math.round(done / 1e6)} of ${Math.round(all / 1e6)} MB`;
+    };
     let a;
     try {
-      const r = await fetch('/api/aiai', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message: text, deal: chatting ? $('deal').value : '', asked, history: turns.slice(-6) }),
-      });
-      a = await r.json();
-      if (!r.ok && !a.error) a = { error: 'Something went wrong.' };
-    } catch {
-      a = { error: 'I can’t reach the AI right now.' };
+      a = await chatbot.say(text, { deal: chatting ? $('deal').value : '', asked, history: turns.slice(-6) });
+    } catch (error) {
+      a = { error: error.message === 'Failed to fetch' ? 'I can’t reach the AI right now.' : error.message };
     }
     wait.remove();
     if (a.reply) turns.push({ who: 'you', text: a.reply });
@@ -843,10 +871,19 @@ setup({
     $('msg').placeholder = 'Paste the finished deal here';
   },
 });
-bubble(
-  'ai',
-  `Hi, I’m aiAI. Tell me who’s paying whom, how much, and what has to happen first. I’ll write the smart contract.${chips(PROMPTS.map(p => [p, 'say', p]))}`,
-);
+const HELLO = {
+  2019: 'Hello! I can hold a payment until work is done, pay on a schedule, vest shares or split sales. What do you need?',
+  2020: 'Hello! Tell me who pays, how much and when. I’ll look for the details in what you write.',
+  2022: 'Describe your deal in one message. I won’t remember it afterwards.',
+  2023: 'Hi! Tell me about your deal and I’ll write it up.',
+  now: 'Hi, I’m aiAI. Tell me who’s paying whom, how much, and what has to happen first. I’ll write the smart contract.',
+};
+const TRY = [PROMPTS[1], 'pay ana 500 when the logo is done, refund me after 30 days'];
+function greet() {
+  const { id } = chatbot.version;
+  bubble('ai', HELLO[id] + chips((id === 'now' ? PROMPTS : TRY).map(p => [p, 'say', p])));
+}
+greet();
 
 // ---- what you keep
 const FEES = {

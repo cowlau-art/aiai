@@ -49,9 +49,11 @@
 </div></section>
 <section class="type" id="write"><div class="in">
   <h2 class="big">What’s your deal?</h2>
-  <div class="chat"><div id="talk" role="log" aria-live="polite" aria-label="Conversation"></div>
+  <p class="vers">Pick a year to see what the chatbot could do then.</p>
+  <div class="chat"><fieldset id="years"><legend class="vh">Chatbot version</legend></fieldset><p id="era" aria-live="polite"></p><div id="talk" role="log" aria-live="polite" aria-label="Conversation"></div>
     <form id="ask"><label class="vh" for="msg">Your message</label><textarea id="msg" rows="1" maxlength="3000" placeholder="Say it how you’d text it"></textarea><button>Send</button></form><div class="own" id="own"></div></div>
   <p class="fine">The AI can get things wrong. What counts is the exact deal below, and a strict checker has to accept it before any contract is written.</p>
+  <div class="versus" id="versus"><button type="button">Try my message on every version</button><div aria-live="polite"></div></div>
   <h3 class="ex3">Or start from one of these</h3>
   <div id="shelf" role="group" aria-label="Scenarios"></div>
   <div class="ex" id="ex" role="group" aria-label="Simple deals"></div>

@@ -93,7 +93,7 @@ sentence ─> parse.js ─> deal (plain JSON) ─┬─> restate.js   the deal i
                                            └─> solidity.js  one readable contract
 ```
 
-**The AI listens, the checker decides.** A language model (Gemma on Cloudflare Workers AI, with Llama as a backup) turns everyday words into one sentence in an exact form. That is all it does. It never writes Solidity, and nothing it says becomes a contract unless the parser accepts the sentence. If the AI adds a number you never said, the app tells you to check it. If the AI is unavailable, exact sentences still work.
+**The AI listens, the checker decides.** A language model (Gemma 4 on Cloudflare Workers AI, with gpt-oss as a backup, both open models) turns everyday words into one sentence in an exact form. That is all it does. It never writes Solidity, and nothing it says becomes a contract unless the parser accepts the sentence. If the AI adds a number you never said, the app tells you to check it. If the AI is unavailable, exact sentences still work.
 
 **The checker refuses instead of guessing.** It's a small grammar, not a language model. Every word must be used by a rule or be harmless filler. "Never pay Ana $500 when it's done" isn't quietly read as "pay Ana". It stops and points at *Never*. The same sentence always gives the same contract.
 
@@ -125,10 +125,29 @@ npm test
 |---|---|---|
 | `src/` | JavaScript | The checker, the simulator and the generator that writes the Solidity |
 | `contracts/` | Solidity | Five contracts it wrote, ready to read. A test fails if they stop matching the generator. |
+| `chatbots/` | JavaScript | The 2019 to 2023 chatbots, the version switch and the comparison |
 | `energy/` | Solidity, JavaScript, Python | The AI-written agreement, seven fixed contracts, the Chainlink workflow, the same rules in JavaScript, the year model and the market data |
 | `worker/` | JavaScript | The chatbot endpoint |
 | `evals/` | Python | Grades the chatbot on everyday requests, through the same checker the app uses |
 | `test/` | JavaScript, Solidity | The tests above, and the misbehaving tokens they use |
+
+## The chatbot, from 2019 to now
+
+aiAI was a startup from 2019 to 2023, and those were the years chatbots went from filling in forms to writing. The switch above the chat box changes which one you're talking to. Every version sends its sentence to the same checker, so you can see what each one gets past it.
+
+| Version | What it runs on | What was new | Right from one message |
+| --- | --- | --- | --- |
+| [2019](chatbots/2019.js) | A word-counting classifier and hand-written patterns | Guesses which form you need, then asks for each blank | 4 of 22 |
+| [2020](chatbots/2020.js) | DistilBERT, 65 million parameters, in your browser | Reads your message and points at the answers | 4 of 22 |
+| [2022](chatbots/2022.js) | FLAN-T5 base, 250 million parameters, in your browser | Writes a whole sentence after seeing three examples | 0 of 22 |
+| [2023](worker/chat.js) | Mistral 7B Instruct v0.2, on Cloudflare | Follows instructions and holds a conversation | 10 of 22 |
+| [Now](worker/chat.js) | Gemma 4 26B, on Cloudflare | Knows every kind of contract, and fixes its own mistakes when the checker objects | 20 of 22 |
+
+Four of the 22 requests should be turned down, and those are the only four the 2019 and 2020 versions got. The 2022 model scores lower than the forms before it because it always writes something.
+
+These are rebuilt in 2026 with the kinds of tools each year had. They aren't the startup's original code. Each model is one that still runs today, so 2020's is a small public model and not GPT-3, which was never released. The 2022 and 2023 models came out in October and December of those years.
+
+For the current version I tested four open models on the same requests: Gemma 4 26B and Qwen 3.8 27B got 20, gpt-oss 120B and Mistral Small 3.1 got 19. Gemma was twice as fast as Qwen and uses far less of the free allowance. Bigger open models exist, but none of them runs free.
 
 ## Using your own ChatGPT or Claude
 
@@ -140,7 +159,7 @@ The free chatbot is a small model. For a smarter one, press ChatGPT or Claude un
 python3 evals/run.py
 ```
 
-Twenty-two requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans and meme coins, count too.
+Twenty-two requests written the way people type: "pay my coach 300 a month for half a year and let me cancel". Each finished deal is compared with the right answer, and requests it should turn down, like loans with nothing locked up and deals in euros, count too.
 
 ## Command line
 

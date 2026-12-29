@@ -94,7 +94,7 @@ test('the prompt for your own AI is complete, and its answer is read however itâ
 test('nothing here can spend the ownerâ€™s money on an AI', () =>
   assert.doesNotMatch(
     readFileSync(new URL('../worker/chat.js', import.meta.url), 'utf8'),
-    /API_KEY|anthropic|openai/i,
+    /API_KEY|authorization|api\.(openai|anthropic)/i,
   ));
 test('a number the person never said is sent back to the AI once', async () => {
   const said = [

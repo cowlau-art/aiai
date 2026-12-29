@@ -2,7 +2,7 @@
 //
 // After GPT-3 (2020), you could stop writing patterns and show a model a few examples instead. GPT-3 itself was never
 // released, so this uses FLAN-T5, which Google made public in October 2022. It writes a whole sentence in one go.
-// It has no idea when it's wrong: it swaps people, drops terms and answers questions with nonsense.
+// It often repeats you back instead, swaps people or drops terms, and it never notices.
 //
 // Runs the real model in your browser. Written in 2026 to show the technique. It is not the startup's original code.
 import { loadModel } from './library.js';
