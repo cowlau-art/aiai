@@ -1,0 +1,30 @@
+// Why the contract said no, in words. The simulator gives the short reason on the left.
+export const REFUSALS = {
+  'only payer': 'only the payer can do that',
+  'only payee': 'only the person being paid can do that',
+  'only approver': 'only the approver can do that',
+  'not funded': 'nobody has put the money in yet',
+  'already funded': 'the money is already in',
+  'already released': 'that step is already paid',
+  'too late': 'the refund date has passed',
+  'too early': 'it isn’t the refund date yet',
+  'already refunded': 'the refund already went out',
+  'nothing left': 'there’s nothing left to return',
+  'nothing due': 'nothing is due yet',
+  'already cancelled': 'it’s already cancelled',
+  'already voted': 'they already voted on that step',
+  frozen: 'there’s an argument, so everything has stopped',
+  closed: 'the judge already ended the deal',
+  'only the two sides': 'only the two sides can do that',
+  'one argument each': 'each side can only stop the deal once',
+  'only the judge': 'only the judge can do that',
+  'nothing to settle': 'nobody is arguing',
+  'old price': 'Chainlink’s price is more than three hours old, and the contract won’t guess',
+  'no price': 'Chainlink has no price',
+  'only Chainlink': 'that didn’t come from Chainlink',
+  'the loan is healthy': 'the loan isn’t late and the ETH is still worth enough',
+  'price moved': 'the price moved past what they asked for',
+  'over the daily limit': 'that’s over the daily limit',
+};
+
+export const refusal = why => `Refused: ${REFUSALS[why] || why}.`;
