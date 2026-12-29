@@ -132,3 +132,16 @@ test('odd input never throws', () => {
   ].flat();
   for (let i = 0; i < 5000; i++) build(Array.from({ length: dice.int(0, 14) }, () => dice.pick(WORDS)).join(' '));
 });
+
+test('a refund tacked onto the condition is refused, not guessed at', () => {
+  for (const tail of ['Ben gets refund', 'he gets a refund', 'Zoe gets her refund']) {
+    const { ok, issues } = parse(`Zoe pays Ben $900 when the video is edited, ${tail} after 20 days`);
+    assert.equal(ok, false, tail);
+    assert.ok(
+      issues.some(issue => issue.level === 'error'),
+      tail,
+    );
+  }
+  assert.ok(parse('Zoe pays Ben $900 when Ben gets the keys. Refund after 20 days.').ok);
+  assert.ok(parse('Zoe pays Ben $900 when the house is his. Refund after 20 days.').ok);
+});

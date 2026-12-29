@@ -39,6 +39,8 @@ const tidy = input =>
     .replace(/'/g, '’')
     .replace(/[^\S\n]|\n/g, ' ');
 
+// What's left of a condition when a refund was tacked onto it: “the video is edited, Ben gets”.
+const CUT_OFF = /\b(?:(?:gets?|receives?|is|are|will)(?: an?| the)?|(?:gets?|receives?) (?:his|her|their|my))$/i;
 export function parse(input) {
   const text = tidy(input);
   const kind = kindOf(text);
@@ -379,7 +381,12 @@ function readMilestones(reader) {
 
 function checkCondition(reader, when, hasNext) {
   const namesSomeoneElse = `(?:\\b(?:pay|send|give)\\b.*|(?:,|\\band|\\bthen)\\s+${NAME})$`;
-  if (new RegExp(`${MONEY}|%`).test(when))
+  if (CUT_OFF.test(when))
+    reader.say(
+      'error',
+      `“${when}” stops in the middle. If the last part is about a refund, give it its own sentence, like “Refund me after 30 days”.`,
+    );
+  else if (new RegExp(`${MONEY}|%`).test(when))
     reader.say('error', `“${when}” has another amount inside it. Give each payment its own amount and condition.`);
   else if (hasNext && new RegExp(namesSomeoneElse).test(when))
     reader.say('error', 'Each contract here pays one person. Write a second deal for the second person.');
