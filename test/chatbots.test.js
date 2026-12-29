@@ -51,6 +51,7 @@ test('2023 runs the old model and gets no second chance', async () => {
     chat(
       new Request('https://x.test/api/aiai', {
         method: 'POST',
+        headers: { origin: 'https://x.test' },
         body: JSON.stringify({ message: 'pay ana 500', version }),
       }),
       { AI: { run } },

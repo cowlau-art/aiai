@@ -20,7 +20,7 @@ HERE = pathlib.Path(__file__).parent
 
 def ask(base, message):
     body = json.dumps({"message": message}).encode()
-    request = urllib.request.Request(f"{base}/api/aiai", body, {"content-type": "application/json", "user-agent": "aiai-evals"})
+    request = urllib.request.Request(f"{base}/api/aiai", body, {"content-type": "application/json", "user-agent": "aiai-evals", "origin": base})
     for wait in (15, 30, 60):
         try:
             with urllib.request.urlopen(request, timeout=45) as response:

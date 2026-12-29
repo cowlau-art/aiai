@@ -19,11 +19,17 @@ const IN_2023 = [{ id: '@cf/mistral/mistral-7b-instruct-v0.2-lora', name: 'Mistr
 const TIMEOUT = 20000;
 const MOST_LETTERS = { message: 600, deal: 2000, asked: 300, turn: 300 };
 const TURNS_REMEMBERED = 6;
+const MOST_BYTES = 20_000;
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' },
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'x-robots-tag': 'noindex',
+      'x-content-type-options': 'nosniff',
+    },
   });
 const clip = (value, length) => String(value ?? '').slice(0, length);
 
@@ -106,15 +112,18 @@ function conversation({ message, deal, asked, history }) {
 
 export async function chat(request, env) {
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
-  const origin = request.headers.get('origin');
-  if (origin && new URL(origin).host !== new URL(request.url).host) return json({ error: 'Not from here' }, 403);
+  // Browsers always send an origin with a POST, so this turns away other sites and most scripts.
+  if (request.headers.get('origin') !== new URL(request.url).origin) return json({ error: 'Not from here' }, 403);
 
+  const text = await request.text();
+  if (text.length > MOST_BYTES) return json({ error: 'Too long' }, 413);
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(text);
   } catch {
     return json({ error: 'Bad JSON' }, 400);
   }
+  if (!body || typeof body !== 'object') return json({ error: 'Bad JSON' }, 400);
   const message = clip(body.message, MOST_LETTERS.message).trim();
   if (!message) return json({ error: 'Empty message' }, 400);
   if (env.CHAT_LIMIT) {

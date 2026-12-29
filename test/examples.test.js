@@ -110,6 +110,7 @@ test('a number the person never said is sent back to the AI once', async () => {
     await chat(
       new Request('https://x.test/api/aiai', {
         method: 'POST',
+        headers: { origin: 'https://x.test' },
         body: JSON.stringify({ message: 'sell 100 tickets to moo at 20 bucks, i get 10% of resales' }),
       }),
       { AI: { run } },
