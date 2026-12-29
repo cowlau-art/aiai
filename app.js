@@ -826,6 +826,7 @@ const grow = () => {
   const m = $('msg');
   m.style.height = 'auto';
   m.style.height = m.scrollHeight + 4 + 'px';
+  m.style.overflowY = m.scrollHeight > 140 ? 'auto' : 'hidden';
 };
 $('msg').oninput = grow;
 $('msg').onkeydown = e => {
