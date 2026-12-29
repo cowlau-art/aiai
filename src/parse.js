@@ -1,362 +1,441 @@
 // Plain English in, a structured deal out. No language model: a small grammar that refuses what it doesn't
 // understand. Every word has to be used by a rule or be harmless filler. Anything left over stops the build.
 import { kindOf } from './kinds.js';
-import { read } from './shared.js';
+import { read } from './kinds/read.js';
 import { extras, problems } from './project.js';
-import { DUR, MONEY, UNIT, parseDuration, parseMoney, periodsIn } from './units.js';
+import { DUR, MONEY, UNIT, parseDuration, parseMoney, periodsIn, seconds } from './units.js';
 
 const SELF = 'I|[Mm]e|[Yy]ou|[Ww]e|[Uu]s';
 const NAME = `(?:(?:[Mm]y|[Tt]he|[Oo]ur)\\s+[a-z]+|(?!(?:Pay|Send|Give|Release|Vest|Split|Divide|Share|Refund|Return|Then|And|Or|If|When|Once|After|Every|Each|Otherwise|Cancel|Please|Never|Not|Do|Only|Also|Maybe|Even|No|ETH|USDC?)\\b)(?!\\w+(?:n’t|’ll|’re|’ve|’d)\\b)[A-Z][\\w’'-]*(?:\\s+(?!(?:ETH|USDC?)\\b)[A-Z][\\w’'-]*){0,2}|(?:${SELF})\\b)`;
+const NAME_LIST = `(?:between|among|to|with)\\s+(${NAME}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${NAME})*)`;
+const splitNames = text => text.split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map(person);
 const FILLER = new Set(
   'a an and as at be by for from i in is it its just my of on or our please so that the then this to total up will with you we me us your each when once all money deal contract payment them her him otherwise amount'.split(
     ' ',
   ),
 );
+const UNKNOWN_WORDS = /[^\s|.,;:!?()“”"]+/g;
 
 // The subject and the verb have to agree ("Ben pays", "I pay"), so "Never pay Ana" can't turn Never into the payer.
-const SUBJ = verbs =>
-  `(?:(?:(?:${SELF})(?:’ll|\\s+will)?|(${NAME})\\s+will)\\s+(?:${verbs})|(${NAME})\\s+(?:${verbs})s|(?:${cap(verbs)}))`;
-const cap = verbs =>
+// The name lands in the first group for "Ben will pay" and in the second for "Ben pays".
+const anyCase = verbs =>
   verbs
     .split('|')
-    .map(x => `[${x[0].toUpperCase()}${x[0]}]${x.slice(1)}`)
+    .map(verb => `[${verb[0].toUpperCase()}${verb[0]}]${verb.slice(1)}`)
     .join('|');
-const person = s =>
-  new RegExp(`^(?:${SELF})$`).test(s.trim()) ? 'You' : s.trim().replace(/^(my|the|our)\s+/i, 'the ');
+const subjectAnd = verbs =>
+  `(?:(?:(?:${SELF})(?:’ll|\\s+will)?|(${NAME})\\s+will)\\s+(?:${verbs})|(${NAME})\\s+(?:${verbs})s|(?:${anyCase(verbs)}))`;
+
+function person(text) {
+  const name = text.trim();
+  return new RegExp(`^(?:${SELF})$`).test(name) ? 'You' : name.replace(/^(my|the|our)\s+/i, 'the ');
+}
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
+// Every character keeps its place here, so the page can highlight what was typed.
 const tidy = input =>
   String(input)
     .normalize('NFKC')
     .replace(/'/g, '’')
     .replace(/[^\S\n]|\n/g, ' ');
-// The bigger clauses come out first. What's left has to be a complete deal by itself.
+
 export function parse(input) {
-  const kind = kindOf(tidy(input));
-  if (kind) return read(kind, tidy(input));
-  const x = extras(tidy(input));
-  if (!x.any) return base(input);
-  const r = base(x.rest),
-    spans = [...r.spans, ...x.spans].sort((a, b) => a.start - b.start),
-    add = t => r.issues.push({ level: 'error', text: t });
-  if (x.found.votes) r.issues = r.issues.filter(i => !/^You didn’t say who approves/.test(i.text));
-  x.issues.forEach(add);
-  if (r.deal && r.deal.kind !== 'escrow')
-    add('Votes, penalties, holdbacks and judges only work with payments that wait for approval.');
-  else if (r.deal) {
-    if (x.found.votes && /\b(?:approves?|signs? off|decides?|confirms?)\b\s*(?:[.;]|$)/.test(x.rest))
-      add('Use either one approver or a vote, not both.');
-    r.deal = { ...r.deal, kind: 'project', ...x.found };
-    if (x.found.votes) delete r.deal.approver;
-    if (r.deal.refundAfter) problems(r.deal).forEach(add);
-  }
-  return { ...r, spans, ok: !!r.deal && !r.issues.some(i => i.level !== 'assumed') };
-}
-function base(input) {
   const text = tidy(input);
-  let rest = text;
-  const spans = [],
-    issues = [];
-  const say = (level, t, fixes) => issues.push(fixes ? { level, text: t, fixes } : { level, text: t });
-  const mark = (at, s, type) => {
-    spans.push({ start: at, end: at + s.length, type });
-    rest = rest.slice(0, at) + '|'.repeat(s.length) + rest.slice(at + s.length);
-  };
-  const take = (src, type, flags = '') => {
-    const m = new RegExp(src, flags).exec(rest);
-    if (m) mark(m.index, m[0], type);
-    return m;
-  };
-  const money = s => {
-    const r = parseMoney(s);
-    if (r.error) say('error', r.error);
-    assets.add(r.asset);
-    return r.amount || '0';
-  };
-  const assets = new Set();
-  const duration = s => {
-    const d = parseDuration(s);
-    if (d.n < 1) say('error', 'A length of time has to be at least one.');
-    return d;
-  };
-  const done = deal => {
-    if (deal && assets.size > 1) say('error', 'This mixes dollars and ETH. A contract here holds one currency.');
-    for (const m of rest.matchAll(/[^\s|.,;:!?()“”"]+/g)) {
-      if (FILLER.has(m[0].toLowerCase())) continue;
-      const prev = issues.at(-1);
-      if (prev?.word && !/[^\s|]/.test(rest.slice(prev.to, m.index).replace(/\|/g, 'x'))) {
-        prev.word += ' ' + m[0];
-        prev.to = m.index + m[0].length;
-      } else issues.push({ level: 'error', word: m[0], to: m.index + m[0].length });
-      spans.push({ start: m.index, end: m.index + m[0].length, type: 'unknown' });
-    }
-    const list = issues.map(i =>
-      i.word ? { level: 'error', text: `I don’t know what to do with “${i.word}”. Reword it or take it out.` } : i,
-    );
-    spans.sort((a, b) => a.start - b.start);
-    return { deal, spans, issues: list, ok: !!deal && !list.some(i => i.level !== 'assumed') };
-  };
+  const kind = kindOf(text);
+  if (kind) return read(kind, text);
 
-  if (!text.trim())
-    return { deal: null, spans, issues: [{ level: 'error', text: 'Type a deal to start.' }], ok: false };
-  if (text.length > 1200)
-    return { deal: null, spans, issues: [{ level: 'error', text: 'Keep it under 1,200 characters.' }], ok: false };
-
-  // ---- split
-  if (/\b(?:split|divide|share)\b/i.test(text) || (text.match(/%/g) || []).length > 1) {
-    take(
-      `\\b(?:[Ss]plit|[Dd]ivide|[Ss]hare)(?:\\s+(?:every|each|any|all|the|incoming|payments?|money|sales?|revenue|income|proceeds|that|comes?|in))*`,
-      'verb',
-    );
-    let shares = [];
-    const even = take('\\b(?:equally|evenly)\\b', 'share');
-    if (even) {
-      const list = take(
-        `(?:between|among|to|with)\\s+(${NAME}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${NAME})*)`,
-        'party',
-      );
-      if (list) shares = list[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map(n => ({ to: person(n), share: 1 }));
-    } else {
-      const ratio = take(`(\\d+(?:\\s*\\/\\s*\\d+)+)`, 'share');
-      if (ratio) {
-        const list = take(
-          `(?:between|among|to|with)\\s+(${NAME}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${NAME})*)`,
-          'party',
-        );
-        const who = list ? list[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+/) : [],
-          pct = ratio[1].split('/').map(Number);
-        if (who.length === pct.length) shares = who.map((n, i) => ({ to: person(n), share: pct[i] * 100 }));
-        else say('error', `There are ${pct.length} shares and ${who.length} names.`);
-      } else {
-        const p = '(\\d+(?:\\.\\d+)?)\\s?%';
-        let m;
-        while (
-          (m = take(`${p}\\s+(?:to|for|goes to)\\s+(${NAME})`, 'share')) ||
-          (m = take(`(${NAME})\\s+(?:gets?\\s+|takes?\\s+)?${p}`, 'share'))
-        ) {
-          const [pct, who] = /^\d/.test(m[1]) ? [m[1], m[2]] : [m[2], m[1]];
-          if ((pct.split('.')[1] || '').length > 2)
-            say('error', `${pct}% is finer than the two decimal places I support.`);
-          shares.push({ to: person(who), share: Math.round(Number(pct) * 100), at: spans.at(-1).start });
-        }
-        shares = shares.sort((a, b) => a.at - b.at).map(({ to, share }) => ({ to, share }));
-      }
-      const sum = shares.reduce((a, s) => a + s.share, 0);
-      if (shares.length && sum !== 10000) say('error', `The shares add up to ${sum / 100}%, not 100%.`);
-    }
-    if (shares.length < 2) say('error', 'A split needs at least two people, for example “60% to Ana and 40% to Ben”.');
-    if (shares.length > 20) say('error', 'A split here can have up to 20 people.');
-    if (shares.some(s => s.share === 0)) say('error', 'Nobody can have a 0% share.');
-    if (new Set(shares.map(s => s.to.toLowerCase())).size < shares.length)
-      say('error', 'The same person appears twice in the split.');
-    const cur = take('\\b(?:in\\s+)?(?:(?:ETH|eth|ether|USDC?|dollars)\\b|\\$(?!\\s?\\d))', 'money');
-    if (!cur) say('assumed', 'You didn’t name a currency, so this splits digital dollars (USDC).');
-    return done({ kind: 'split', asset: cur && /eth/i.test(cur[0]) ? 'eth' : 'usd', shares });
+  // The bigger clauses come out first. What's left has to be a complete deal by itself.
+  const bigger = extras(text);
+  if (!bigger.any) return parseSimple(text);
+  const result = parseSimple(bigger.rest);
+  const { deal, issues } = result;
+  const { votes } = bigger.found;
+  const refuse = text => issues.push({ level: 'error', text });
+  if (votes) {
+    const assumedApprover = issues.findIndex(issue => issue.text.startsWith('You didn’t say who approves'));
+    if (assumedApprover >= 0) issues.splice(assumedApprover, 1);
   }
+  bigger.issues.forEach(refuse);
+  if (deal && deal.kind !== 'escrow') {
+    refuse('Votes, penalties, holdbacks and judges only work with payments that wait for approval.');
+  } else if (deal) {
+    if (votes && /\b(?:approves?|signs? off|decides?|confirms?)\b\s*(?:[.;]|$)/.test(bigger.rest))
+      refuse('Use either one approver or a vote, not both.');
+    Object.assign(deal, bigger.found, { kind: 'project' });
+    if (votes) delete deal.approver;
+    if (deal.refundAfter) problems(deal).forEach(refuse);
+  }
+  const spans = [...result.spans, ...bigger.spans].sort((a, b) => a.start - b.start);
+  return { deal, spans, issues, ok: !!deal && issues.every(issue => issue.level === 'assumed') };
+}
 
-  // ---- who pays whom
-  const cancel = take(
+// Works through a sentence. Each rule takes the words it understands, which are then blanked out with bars.
+class Reader {
+  constructor(text) {
+    this.rest = text;
+    this.spans = [];
+    this.issues = [];
+    this.assets = new Set();
+  }
+  say(level, text, fixes) {
+    this.issues.push(fixes ? { level, text, fixes } : { level, text });
+  }
+  replace(start, end, filler) {
+    this.rest = this.rest.slice(0, start) + filler.repeat(end - start) + this.rest.slice(end);
+  }
+  mark(start, end, type) {
+    this.spans.push({ start, end, type });
+    this.replace(start, end, '|');
+  }
+  take(pattern, type) {
+    const match = new RegExp(pattern).exec(this.rest);
+    if (match) this.mark(match.index, match.index + match[0].length, type);
+    return match;
+  }
+  money(text) {
+    const { asset, amount, error } = parseMoney(text);
+    if (error) this.say('error', error);
+    this.assets.add(asset);
+    return amount || '0';
+  }
+  duration(text) {
+    const duration = parseDuration(text);
+    if (duration.n < 1) this.say('error', 'A length of time has to be at least one.');
+    return duration;
+  }
+  // Words nobody took are errors. Neighbors are reported together.
+  reportUnknownWords() {
+    const unknown = [];
+    for (const match of this.rest.matchAll(UNKNOWN_WORDS)) {
+      const word = match[0];
+      if (FILLER.has(word.toLowerCase())) continue;
+      const start = match.index;
+      const end = start + word.length;
+      const previous = unknown.at(-1);
+      if (previous && !this.rest.slice(previous.end, start).trim()) {
+        previous.text += ' ' + word;
+        previous.end = end;
+      } else unknown.push({ text: word, end });
+      this.spans.push({ start, end, type: 'unknown' });
+    }
+    for (const { text } of unknown)
+      this.say('error', `I don’t know what to do with “${text}”. Reword it or take it out.`);
+  }
+  finish(deal) {
+    if (deal && this.assets.size > 1)
+      this.say('error', 'This mixes dollars and ETH. A contract here holds one currency.');
+    this.reportUnknownWords();
+    const { spans, issues } = this;
+    spans.sort((a, b) => a.start - b.start);
+    return { deal, spans, issues, ok: !!deal && issues.every(issue => issue.level === 'assumed') };
+  }
+}
+
+function parseSimple(text) {
+  const reader = new Reader(text);
+  if (!text.trim() || text.length > 1200) {
+    reader.say('error', text.trim() ? 'Keep it under 1,200 characters.' : 'Type a deal to start.');
+    return { deal: null, spans: [], issues: reader.issues, ok: false };
+  }
+  const percentages = text.match(/%/g) || [];
+  if (/\b(?:split|divide|share)\b/i.test(text) || percentages.length > 1) return parseSplit(reader);
+
+  // These can stand anywhere, so they come out before the payment is read.
+  const cancel = reader.take(
     `(?:(?:but|and)\\s+)?(?:(${NAME})\\s+(?:can|may)\\s+)?(?:[Cc]ancel|[Ss]top)(?:\\s+(?:it|this))?(?:\\s+(?:at\\s+)?any\\s?time|\\s+whenever)?\\b`,
     'cancel',
   );
-  const refund = take(
+  const refund = reader.take(
     `(?:(?:,\\s*)?(?:or|otherwise|and|then)\\s+)*(?:[Rr]efund|[Rr]eturn|[Gg]ive back|[Ss]end back)(?:\\s+(?:it|the rest|whatever is left|what is left|what’s left|the money|the balance|everything|to))*(?:\\s+(${NAME}))?(?:\\s+(?:it|the rest|whatever is left|the balance|the money))?\\s+(?:after|in|if (?:it(?:’s| is| isn’t)|they’re|they aren’t)?\\s?(?:not\\s)?(?:done|finished|approved|delivered)\\s+(?:in|within|after|by))\\s+(${DUR})`,
     'refund',
   );
-  const signer = take(
+  const signer = reader.take(
     `(?:^|(?<=[.;|]\\s*))(${NAME})\\s+(?:approves?|signs? off|decides?|confirms?)(?=\\s*(?:[.;|]|$))`,
     'approver',
   );
+  const terms = {
+    canCancel: !!cancel,
+    canceller: cancel?.[1] && person(cancel[1]),
+    refundTo: refund?.[1] && person(refund[1]),
+    refundTime: refund?.[2],
+    signer: signer && person(signer[1]),
+  };
+  return /\bvest/i.test(reader.rest) ? parseVesting(reader, terms) : parsePayment(reader, terms);
+}
 
-  // ---- vesting
-  if (/\bvest/i.test(rest)) {
-    const cliff = take(`(?:,?\\s*(?:with|after|and)\\s+)?(?:a\\s+)?(${DUR})\\s+cliff`, 'time');
-    const over = take(`over\\s+(${DUR})`, 'time');
-    let m = take(`\\b${SUBJ('vest|give')}\\s+(${MONEY})\\s+to\\s+(${NAME})(?:\\s*,?\\s*vesting)?`, 'pay'),
-      who = m && [m[1] || m[2], m[4], m[3]];
-    if (!m && (m = take(`\\b${SUBJ('vest|give|pay')}\\s+(${NAME})\\s+(${MONEY})(?:\\s*,?\\s*vesting)?`, 'pay')))
-      who = [m[1] || m[2], m[3], m[4]];
-    if (!m) {
-      say('error', 'Say who gets how much, for example “Vest $10,000 to Ana over 4 years”.');
-      return done(null);
-    }
-    const deal = {
-      kind: 'vesting',
-      payer: who[0] ? person(who[0]) : 'You',
-      payee: person(who[1]),
-      total: money(who[2]),
-      over: over && duration(over[1]),
-      cliff: cliff ? duration(cliff[1]) : null,
-      cancel: !!cancel,
-    };
-    if (!over)
-      say('question', 'Over how long does it vest?', [
-        { label: 'Over 1 year', append: ' over 1 year' },
-        { label: 'Over 4 years', append: ' over 4 years' },
-      ]);
-    else if (cliff && periodCompare(deal.cliff, deal.over) > 0)
-      say('error', 'The cliff is longer than the vesting period.');
-    return finish(deal);
+// ---- splits
+function parseSplit(reader) {
+  reader.take(
+    `\\b(?:[Ss]plit|[Dd]ivide|[Ss]hare)(?:\\s+(?:every|each|any|all|the|incoming|payments?|money|sales?|revenue|income|proceeds|that|comes?|in))*`,
+    'verb',
+  );
+  let shares;
+  if (reader.take('\\b(?:equally|evenly)\\b', 'share')) {
+    const list = reader.take(NAME_LIST, 'party');
+    shares = list ? splitNames(list[1]).map(to => ({ to, share: 1 })) : [];
+  } else {
+    const ratio = reader.take(`(\\d+(?:\\s*\\/\\s*\\d+)+)`, 'share'); // 70/30
+    shares = ratio ? readRatio(reader, ratio[1]) : readPercentages(reader);
+    const sum = shares.reduce((total, { share }) => total + share, 0);
+    if (shares.length && sum !== 10000) reader.say('error', `The shares add up to ${sum / 100}%, not 100%.`);
   }
+  if (shares.length < 2)
+    reader.say('error', 'A split needs at least two people, for example “60% to Ana and 40% to Ben”.');
+  if (shares.length > 20) reader.say('error', 'A split here can have up to 20 people.');
+  if (shares.some(({ share }) => share === 0)) reader.say('error', 'Nobody can have a 0% share.');
+  if (new Set(shares.map(({ to }) => to.toLowerCase())).size < shares.length)
+    reader.say('error', 'The same person appears twice in the split.');
+  const currency = reader.take('\\b(?:in\\s+)?(?:(?:ETH|eth|ether|USDC?|dollars)\\b|\\$(?!\\s?\\d))', 'money');
+  if (!currency) reader.say('assumed', 'You didn’t name a currency, so this splits digital dollars (USDC).');
+  const asset = currency && /eth/i.test(currency[0]) ? 'eth' : 'usd';
+  return reader.finish({ kind: 'split', asset, shares });
+}
 
-  // ---- payments
-  let head = take(`\\b${SUBJ('pay|send|give|release')}\\s+(${NAME})(?=\\s+${MONEY})`, 'pay'),
-    payer = head?.[1] || head?.[2],
-    payee = head?.[3];
-  if (!head) {
-    const m = new RegExp(`\\b${SUBJ('pay|send|give|release')}\\s+(${MONEY})\\s+to\\s+(${NAME})`).exec(rest);
-    if (m) {
-      // rewrite “$500 to Ana” as “$500 ______” so the rules below see an amount followed by its condition
-      const cut = m.index + m[0].indexOf(m[3]);
-      head = m;
-      payer = m[1] || m[2];
-      payee = m[4];
-      const to = m.index + m[0].length - m[4].length - 3;
-      spans.push({ start: m.index, end: cut, type: 'pay' }, { start: to, end: m.index + m[0].length, type: 'pay' });
-      rest =
-        rest.slice(0, m.index) +
-        '|'.repeat(cut - m.index) +
-        rest.slice(cut, to) +
-        ' '.repeat(m.index + m[0].length - to) +
-        rest.slice(m.index + m[0].length);
-    }
+function readRatio(reader, ratio) {
+  const list = reader.take(NAME_LIST, 'party');
+  const names = list ? splitNames(list[1]) : [];
+  const percents = ratio.split('/').map(Number);
+  if (names.length === percents.length) return names.map((to, i) => ({ to, share: percents[i] * 100 }));
+  reader.say('error', `There are ${percents.length} shares and ${names.length} names.`);
+  return [];
+}
+
+function readPercentages(reader) {
+  const PERCENT = '(\\d+(?:\\.\\d+)?)\\s?%';
+  const found = [];
+  const takeShare = () =>
+    reader.take(`${PERCENT}\\s+(?:to|for|goes to)\\s+(${NAME})`, 'share') ||
+    reader.take(`(${NAME})\\s+(?:gets?\\s+|takes?\\s+)?${PERCENT}`, 'share');
+  for (let match = takeShare(); match; match = takeShare()) {
+    const [percent, name] = /^\d/.test(match[1]) ? [match[1], match[2]] : [match[2], match[1]];
+    const decimals = percent.split('.')[1] || '';
+    if (decimals.length > 2) reader.say('error', `${percent}% is finer than the two decimal places I support.`);
+    found.push({ at: match.index, to: person(name), share: Math.round(Number(percent) * 100) });
   }
-  if (!head) {
-    say(
+  return found.sort((a, b) => a.at - b.at).map(({ to, share }) => ({ to, share }));
+}
+
+// ---- vesting
+function parseVesting(reader, terms) {
+  const cliff = reader.take(`(?:,?\\s*(?:with|after|and)\\s+)?(?:a\\s+)?(${DUR})\\s+cliff`, 'time');
+  const over = reader.take(`over\\s+(${DUR})`, 'time');
+  const grant = takeGrant(reader);
+  if (!grant) {
+    reader.say('error', 'Say who gets how much, for example “Vest $10,000 to Ana over 4 years”.');
+    return reader.finish(null);
+  }
+  const deal = {
+    kind: 'vesting',
+    payer: grant.payer ? person(grant.payer) : 'You',
+    payee: person(grant.payee),
+    total: reader.money(grant.amount),
+    over: over && reader.duration(over[1]),
+    cliff: cliff ? reader.duration(cliff[1]) : null,
+    cancel: terms.canCancel,
+  };
+  if (!over)
+    reader.say('question', 'Over how long does it vest?', [
+      { label: 'Over 1 year', append: ' over 1 year' },
+      { label: 'Over 4 years', append: ' over 4 years' },
+    ]);
+  else if (cliff && seconds(deal.cliff) > seconds(deal.over))
+    reader.say('error', 'The cliff is longer than the vesting period.');
+  return finishDeal(reader, deal, terms);
+}
+
+function takeGrant(reader) {
+  const VESTING = '(?:\\s*,?\\s*vesting)?';
+  const amountFirst = reader.take(`\\b${subjectAnd('vest|give')}\\s+(${MONEY})\\s+to\\s+(${NAME})${VESTING}`, 'pay');
+  if (amountFirst) {
+    const [, future, present, amount, payee] = amountFirst;
+    return { payer: future || present, payee, amount };
+  }
+  const nameFirst = reader.take(`\\b${subjectAnd('vest|give|pay')}\\s+(${NAME})\\s+(${MONEY})${VESTING}`, 'pay');
+  if (!nameFirst) return null;
+  const [, future, present, payee, amount] = nameFirst;
+  return { payer: future || present, payee, amount };
+}
+
+// ---- payments: on a schedule, after a while, or when something happens
+function parsePayment(reader, terms) {
+  const sides = takeSides(reader);
+  if (!sides) {
+    reader.say(
       'error',
       'I need someone to pay, an amount and a reason, for example “Pay Ana $500 when the design is approved”.',
     );
-    return done(null);
+    return reader.finish(null);
   }
-  payer = payer ? person(payer) : 'You';
-  payee = person(payee);
+  const payer = sides.payer ? person(sides.payer) : 'You';
+  const payee = person(sides.payee);
 
-  // on a schedule
-  const each = take(
-    `(${MONEY})\\s*(?:(?:every|each|per|a)\\s+((?:\\d+|two|three|four|six)\\s+)?(${UNIT})s?\\b|(daily|weekly|monthly|quarterly|yearly)\\b)`,
-    'pay',
-  );
-  if (each) {
-    const every = each[3]
-      ? duration(`${(each[2] || '1').trim()} ${each[3]}`)
-      : {
-          n: 1,
-          unit: { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' }[each[4]],
-        };
-    const amount = money(each[1]);
-    const times = take('(\\d+)\\s+times\\b', 'time'),
-      span = !times && take(`for\\s+(${DUR})`, 'time');
-    const count = times ? Number(times[1]) : span ? periodsIn(duration(span[1]), every) : null;
-    if (span && count === null) say('error', 'That length of time isn’t a whole number of payments.');
-    if (!times && !span)
-      say('question', 'For how long? The contract has to hold all the money up front.', [
-        { label: 'For 6 payments', append: ' 6 times' },
-        { label: 'For 12 payments', append: ' 12 times' },
-      ]);
-    if (count !== null && (count < 1 || count > 1000))
-      say('error', 'The number of payments has to be between 1 and 1,000.');
-    return finish({ kind: 'installments', payer, payee, amount, every, count, cancel: !!cancel });
-  }
-  const later = take(`(${MONEY})\\s+(?:after|in)\\s+(${DUR})(?=\\s*(?:[.;|]|$))`, 'pay');
-  if (later)
-    return finish({
-      kind: 'installments',
-      payer,
-      payee,
-      amount: money(later[1]),
-      every: duration(later[2]),
-      count: 1,
-      cancel: !!cancel,
-    });
+  const schedule = readSchedule(reader);
+  if (schedule)
+    return finishDeal(reader, { kind: 'installments', payer, payee, ...schedule, cancel: terms.canCancel }, terms);
 
-  // when something happens
-  const next = `(?:\\s*,)?\\s*(?:and\\s+)?(?:then\\s+)?(?:(?:pay|send)\\s+)?(?:(?:her|him|them)\\s+)?(?:another\\s+)?${MONEY}`;
-  const step = `(${MONEY})\\s+(?:when|once|if|upon|as soon as|after)\\s+((?:(?!${next}|[;|]|\\.(?:\\s|$)).)+)`;
-  const milestones = [];
-  let m;
-  while ((m = take(step, 'step'))) {
-    const when = m[2]
-      .trim()
-      .replace(/[\s,]+$/, '')
-      .replace(/\s*,?\s*\b(?:and|or|then)$/, '');
-    const more = new RegExp(`^${next}`).test(rest.slice(m.index + m[0].length));
-    if (new RegExp(`${MONEY}|%`).test(when))
-      say('error', `“${when}” has another amount inside it. Give each payment its own amount and condition.`);
-    else if (more && new RegExp(`(?:\\b(?:pay|send|give)\\b.*|(?:,|\\band|\\bthen)\\s+${NAME})$`).test(when))
-      say('error', 'Each contract here pays one person. Write a second deal for the second person.');
-    else if (new RegExp(DUR, 'i').test(when))
-      say(
-        'error',
-        `“${when}” has a time limit inside the condition. Put it in the refund instead, like “refund after 30 days”.`,
-      );
-    if (/\b(?:unless|except)\b/i.test(when))
-      say('error', `“${when}” has an exception in it. Write the condition as one thing that is either true or not.`);
-    if (when.length > 160) say('error', 'Keep each condition under 160 characters.');
-    milestones.push({ amount: money(m[1]), when, at: m.index });
-    if (more) {
-      const j = new RegExp(`^${next}`).exec(rest.slice(m.index + m[0].length)),
-        lead = j[0].slice(0, j[0].search(new RegExp(MONEY)));
-      rest =
-        rest.slice(0, m.index + m[0].length) +
-        ' '.repeat(lead.length) +
-        rest.slice(m.index + m[0].length + lead.length);
-    }
-  }
+  const milestones = readMilestones(reader);
   if (!milestones.length) {
-    while (take(MONEY, 'pay'));
-    say('question', 'When should the money move?', [
+    while (reader.take(MONEY, 'pay')); // the amounts aren't the problem, so don't report them as unknown words
+    reader.say('question', 'When should the money move?', [
       { label: 'When I approve the work', append: ' when the work is approved' },
       { label: 'After 30 days', append: ' after 30 days' },
     ]);
-    return done(null);
+    return reader.finish(null);
   }
-  if (milestones.length > 20) say('error', 'A deal here can have up to 20 steps.');
-  milestones.sort((a, b) => a.at - b.at).forEach(s => delete s.at);
+  if (milestones.length > 20) reader.say('error', 'A deal here can have up to 20 steps.');
+  const approver = readApprover(reader, milestones, { payer, payee, signer: terms.signer });
+  const { refundTo, refundTime } = terms;
+  if (refundTo && !same(refundTo, payer)) reader.say('error', `A refund goes back to whoever paid, which is ${payer}.`);
+  if (!refundTime)
+    reader.say('question', 'What if it’s never approved? Without a refund date the money could be stuck forever.', [
+      { label: 'Refund after 30 days', append: '. Refund after 30 days' },
+      { label: 'Refund after 90 days', append: '. Refund after 90 days' },
+    ]);
+  if (terms.canCancel)
+    reader.say('error', 'Cancelling early only works for scheduled payments and vesting. Here, use a refund date.');
+  const refundAfter = refundTime ? reader.duration(refundTime) : null;
+  return finishDeal(reader, { kind: 'escrow', payer, payee, approver, milestones, refundAfter }, terms);
+}
 
-  const inside = [];
-  for (const s of milestones) {
-    const a =
-      new RegExp(`\\bby\\s+(${NAME})`).exec(s.when) ||
-      new RegExp(`^(${NAME})\\s+(?:approves?|signs?|confirms?|accepts?|says?)\\b`).exec(s.when);
-    if (a) inside.push(person(a[1]));
+// Takes "Ben pays Ana" and leaves the amount for the next rule. In "Ben pays $500 to Ana" the amount is in the middle,
+// so it stays and the words on both sides of it go.
+function takeSides(reader) {
+  const verbs = subjectAnd('pay|send|give|release');
+  const nameFirst = reader.take(`\\b${verbs}\\s+(${NAME})(?=\\s+${MONEY})`, 'pay');
+  if (nameFirst) return { payer: nameFirst[1] || nameFirst[2], payee: nameFirst[3] };
+
+  const amountFirst = new RegExp(`\\b${verbs}\\s+(${MONEY})\\s+to\\s+(${NAME})`).exec(reader.rest);
+  if (!amountFirst) return null;
+  const [all, future, present, amount, payee] = amountFirst;
+  const start = amountFirst.index;
+  const end = start + all.length;
+  const amountStart = start + all.indexOf(amount);
+  const toStart = end - payee.length - 'to '.length;
+  reader.mark(start, amountStart, 'pay');
+  reader.mark(toStart, end, 'pay');
+  // Blank and not barred, so the amount is followed directly by its condition: "$500 ______ when it's done".
+  reader.replace(toStart, end, ' ');
+  return { payer: future || present, payee };
+}
+
+const PERIOD_WORDS = { daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
+function readSchedule(reader) {
+  const repeating = reader.take(
+    `(${MONEY})\\s*(?:(?:every|each|per|a)\\s+((?:\\d+|two|three|four|six)\\s+)?(${UNIT})s?\\b|(daily|weekly|monthly|quarterly|yearly)\\b)`,
+    'pay',
+  );
+  if (!repeating) {
+    const once = reader.take(`(${MONEY})\\s+(?:after|in)\\s+(${DUR})(?=\\s*(?:[.;|]|$))`, 'pay');
+    return once && { amount: reader.money(once[1]), every: reader.duration(once[2]), count: 1 };
   }
-  const named = [...new Set([...(signer ? [person(signer[1])] : []), ...inside].map(n => n.toLowerCase()))];
-  if (named.length > 1) say('error', 'More than one person is named as the approver. Each contract here has one.');
-  const approver = signer ? person(signer[1]) : inside[0] || payer;
+  const [, amountText, number = '1', unit, periodWord] = repeating;
+  const every = unit ? reader.duration(`${number.trim()} ${unit}`) : { n: 1, unit: PERIOD_WORDS[periodWord] };
+  const amount = reader.money(amountText);
+  const count = readCount(reader, every);
+  if (count !== null && (count < 1 || count > 1000))
+    reader.say('error', 'The number of payments has to be between 1 and 1,000.');
+  return { amount, every, count };
+}
+function readCount(reader, every) {
+  const times = reader.take('(\\d+)\\s+times\\b', 'time');
+  if (times) return Number(times[1]);
+  const span = reader.take(`for\\s+(${DUR})`, 'time');
+  if (span) {
+    const count = periodsIn(reader.duration(span[1]), every);
+    if (count === null) reader.say('error', 'That length of time isn’t a whole number of payments.');
+    return count;
+  }
+  reader.say('question', 'For how long? The contract has to hold all the money up front.', [
+    { label: 'For 6 payments', append: ' 6 times' },
+    { label: 'For 12 payments', append: ' 12 times' },
+  ]);
+  return null;
+}
+
+// The start of another payment: ", then pay her another $1,500".
+const NEXT_PAYMENT = `(?:\\s*,)?\\s*(?:and\\s+)?(?:then\\s+)?(?:(?:pay|send)\\s+)?(?:(?:her|him|them)\\s+)?(?:another\\s+)?${MONEY}`;
+// An amount and its condition, which runs until the next payment or the end of the sentence.
+const MILESTONE = `(${MONEY})\\s+(?:when|once|if|upon|as soon as|after)\\s+((?:(?!${NEXT_PAYMENT}|[;|]|\\.(?:\\s|$)).)+)`;
+
+function readMilestones(reader) {
+  const found = [];
+  const takeStep = () => reader.take(MILESTONE, 'step');
+  for (let step = takeStep(); step; step = takeStep()) {
+    const end = step.index + step[0].length;
+    const next = new RegExp(`^${NEXT_PAYMENT}`).exec(reader.rest.slice(end));
+    const when = step[2]
+      .trim()
+      .replace(/[\s,]+$/, '')
+      .replace(/\s*,?\s*\b(?:and|or|then)$/, '');
+    checkCondition(reader, when, !!next);
+    found.push({ at: step.index, amount: reader.money(step[1]), when });
+    if (next) {
+      const leadIn = next[0].search(new RegExp(MONEY)); // ", then pay her" before the next amount
+      reader.replace(end, end + leadIn, ' ');
+    }
+  }
+  return found.sort((a, b) => a.at - b.at).map(({ amount, when }) => ({ amount, when }));
+}
+
+function checkCondition(reader, when, hasNext) {
+  const namesSomeoneElse = `(?:\\b(?:pay|send|give)\\b.*|(?:,|\\band|\\bthen)\\s+${NAME})$`;
+  if (new RegExp(`${MONEY}|%`).test(when))
+    reader.say('error', `“${when}” has another amount inside it. Give each payment its own amount and condition.`);
+  else if (hasNext && new RegExp(namesSomeoneElse).test(when))
+    reader.say('error', 'Each contract here pays one person. Write a second deal for the second person.');
+  else if (new RegExp(DUR, 'i').test(when))
+    reader.say(
+      'error',
+      `“${when}” has a time limit inside the condition. Put it in the refund instead, like “refund after 30 days”.`,
+    );
+  if (/\b(?:unless|except)\b/i.test(when))
+    reader.say(
+      'error',
+      `“${when}” has an exception in it. Write the condition as one thing that is either true or not.`,
+    );
+  if (when.length > 160) reader.say('error', 'Keep each condition under 160 characters.');
+}
+
+// The approver can have a sentence of their own, or be named in a condition: "when Cara signs off", "approved by Cara".
+function readApprover(reader, milestones, { payer, payee, signer }) {
+  const inConditions = milestones
+    .map(
+      ({ when }) =>
+        new RegExp(`\\bby\\s+(${NAME})`).exec(when) ||
+        new RegExp(`^(${NAME})\\s+(?:approves?|signs?|confirms?|accepts?|says?)\\b`).exec(when),
+    )
+    .filter(Boolean)
+    .map(match => person(match[1]));
+  const named = [...(signer ? [signer] : []), ...inConditions];
+  if (new Set(named.map(name => name.toLowerCase())).size > 1)
+    reader.say('error', 'More than one person is named as the approver. Each contract here has one.');
+  const approver = named[0] || payer;
   if (!named.length)
-    say(
+    reader.say(
       'assumed',
       `You didn’t say who approves, so ${payer === 'You' ? 'you do' : payer + ' does'}. To change it, add “Cara approves.”`,
     );
   if (same(approver, payee))
-    say(
+    reader.say(
       'assumed',
       `${payee === 'You' ? 'You approve your' : payee + ' approves their'} own payment. Make sure you mean that.`,
     );
-  if (refund?.[1] && !same(person(refund[1]), payer))
-    say('error', `A refund goes back to whoever paid, which is ${payer}.`);
-  if (!refund)
-    say('question', 'What if it’s never approved? Without a refund date the money could be stuck forever.', [
-      { label: 'Refund after 30 days', append: '. Refund after 30 days' },
-      { label: 'Refund after 90 days', append: '. Refund after 90 days' },
-    ]);
-  if (cancel) say('error', 'Cancelling early only works for scheduled payments and vesting. Here, use a refund date.');
-  return finish({ kind: 'escrow', payer, payee, approver, milestones, refundAfter: refund && duration(refund[2]) });
-
-  function finish(deal) {
-    if (same(deal.payer, deal.payee)) say('error', 'The payer and the person being paid are the same.');
-    if (deal.kind !== 'escrow') {
-      if (refund)
-        say('error', 'A refund date only works with payments that wait for approval. Here, say “I can cancel”.');
-      if (signer) say('error', 'Nobody approves this kind of deal: it pays by the clock.');
-      if (cancel?.[1] && !same(person(cancel[1]), deal.payer))
-        say('error', `Only the payer can cancel here, which is ${deal.payer}.`);
-      if (!cancel) say('assumed', 'You didn’t mention cancelling, so nobody can stop it early.');
-    }
-    if ([deal.every, deal.over, deal.cliff, deal.refundAfter].some(d => d && /month|quarter|year/.test(d.unit)))
-      say('assumed', 'The contract counts a month as 30 days, a quarter as 90 and a year as 365.');
-    return done({ ...deal, asset: [...assets][0] || 'usd' });
-  }
+  return approver;
 }
-import { seconds } from './units.js';
-const periodCompare = (a, b) => seconds(a) - seconds(b);
+
+// ---- checks for everything but splits
+function finishDeal(reader, deal, { canCancel, canceller, refundTime, signer }) {
+  if (same(deal.payer, deal.payee)) reader.say('error', 'The payer and the person being paid are the same.');
+  if (deal.kind !== 'escrow') {
+    if (refundTime)
+      reader.say('error', 'A refund date only works with payments that wait for approval. Here, say “I can cancel”.');
+    if (signer) reader.say('error', 'Nobody approves this kind of deal: it pays by the clock.');
+    if (canceller && !same(canceller, deal.payer))
+      reader.say('error', `Only the payer can cancel here, which is ${deal.payer}.`);
+    if (!canCancel) reader.say('assumed', 'You didn’t mention cancelling, so nobody can stop it early.');
+  }
+  const durations = [deal.every, deal.over, deal.cliff, deal.refundAfter];
+  if (durations.some(duration => duration && /month|quarter|year/.test(duration.unit)))
+    reader.say('assumed', 'The contract counts a month as 30 days, a quarter as 90 and a year as 365.');
+  return reader.finish({ ...deal, asset: [...reader.assets][0] || 'usd' });
+}

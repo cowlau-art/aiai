@@ -1,9 +1,11 @@
+// The checker: what it reads, what it refuses, and what it asks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyFix, build, parse, restate } from '../src/index.js';
 import { clean } from '../src/solidity.js';
 import { randomDeal, rng } from './random.js';
 
+// What was typed, and what it's read as.
 const reads = [
   [
     'Pay Ana $500 when the design is approved, or refund it after 30 days.',
@@ -42,7 +44,10 @@ const reads = [
   ['Pay Ana $500 after 30 days', 'You pay Ana $500 after 30 days.'],
 ];
 for (const [text, want] of reads)
-  test(`reads: ${text}`, () => assert.equal(build(text).readback, want, JSON.stringify(build(text).issues)));
+  test(`reads: ${text}`, () => {
+    const { readback, issues } = build(text);
+    assert.equal(readback, want, JSON.stringify(issues));
+  });
 
 const refuses = [
   ['Don’t pay Ana $500 when done. Refund after 3 days', /Don’t/],
@@ -70,18 +75,14 @@ const refuses = [
 ];
 for (const [text, why] of refuses)
   test(`refuses: ${text}`, () => {
-    const r = build(text);
-    assert.equal(r.ok, false);
-    assert.equal(r.code, undefined);
-    assert.match(
-      r.issues
-        .filter(i => i.level === 'error')
-        .map(i => i.text)
-        .join(' '),
-      why,
-    );
+    const { ok, code, issues } = build(text);
+    assert.equal(ok, false);
+    assert.equal(code, undefined);
+    const errors = issues.filter(({ level }) => level === 'error').map(issue => issue.text);
+    assert.match(errors.join(' '), why);
   });
 
+const questionIn = ({ issues }) => issues.find(({ level }) => level === 'question');
 test('asks about missing terms, and each suggested answer finishes the deal', () => {
   for (const text of [
     'Pay Ana $500 when the design is approved.',
@@ -89,21 +90,21 @@ test('asks about missing terms, and each suggested answer finishes the deal', ()
     'Pay Ana $500',
     'Vest $900 to Ana',
   ])
-    for (const fix of parse(text).issues.find(i => i.level === 'question').fixes) {
-      let t = applyFix(text, fix),
-        r = build(t);
-      const more = r.issues.find(i => i.level === 'question'); // “when approved” leads to one more question, the refund date
-      if (more) r = build((t = applyFix(t, more.fixes[0])));
-      assert.ok(r.ok, `${t} ${JSON.stringify(r.issues)}`);
+    for (const fix of questionIn(parse(text)).fixes) {
+      let answered = applyFix(text, fix);
+      const next = questionIn(build(answered)); // “when approved” leads to one more question, the refund date
+      if (next) answered = applyFix(answered, next.fixes[0]);
+      const { ok, issues } = build(answered);
+      assert.ok(ok, `${answered} ${JSON.stringify(issues)}`);
     }
 });
 
 test('2,000 random deals survive the round trip through plain English', () => {
-  const r = rng(7);
+  const dice = rng(7);
   for (let i = 0; i < 2000; i++) {
-    const deal = randomDeal(r),
-      text = restate(deal),
-      back = parse(text);
+    const deal = randomDeal(dice);
+    const text = restate(deal);
+    const back = parse(text);
     assert.ok(back.ok, `${text}\n${JSON.stringify(back.issues)}`);
     assert.deepEqual(back.deal, deal, text);
   }
@@ -118,41 +119,16 @@ test('typed words can’t break out of a comment or a string', () => {
     'done \u202e\u2028 x',
   ]) {
     assert.doesNotMatch(clean(evil), /["\\\n\r\u2028\u202e]|\*\/|\/\*|\/\//);
-    const r = build(`Pay Ana $5 when ${evil}. Refund after 3 days`);
-    if (r.ok) assert.equal((r.code.match(/^contract /gm) || []).length, 1);
+    const { ok, code } = build(`Pay Ana $5 when ${evil}. Refund after 3 days`);
+    if (ok) assert.equal(code.match(/^contract /gm).length, 1);
   }
 });
 
 test('odd input never throws', () => {
-  const r = rng(3),
-    bits = [
-      'Pay',
-      'Ana',
-      '$500',
-      '%',
-      '60%',
-      'to',
-      'when',
-      'refund',
-      'after',
-      '30 days',
-      '.',
-      ',',
-      'split',
-      'vest',
-      'over',
-      'every month',
-      'cancel',
-      '((',
-      '\\',
-      '“',
-      '0 days',
-      'and',
-      'then',
-      'ETH',
-      '1e9',
-      '/',
-      'Ben pays',
-    ];
-  for (let i = 0; i < 5000; i++) build(Array.from({ length: r.int(0, 14) }, () => r.pick(bits)).join(' '));
+  const dice = rng(3);
+  const WORDS = [
+    ['Pay', 'Ana', '$500', '%', '60%', 'to', 'when', 'refund', 'after', '30 days', '.', ',', 'split', 'vest', 'over'],
+    ['every month', 'cancel', '((', '\\', '“', '0 days', 'and', 'then', 'ETH', '1e9', '/', 'Ben pays'],
+  ].flat();
+  for (let i = 0; i < 5000; i++) build(Array.from({ length: dice.int(0, 14) }, () => dice.pick(WORDS)).join(' '));
 });

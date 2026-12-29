@@ -3,262 +3,190 @@
 // refusal and its reason, and every balance.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import solc from 'solc';
-import { VM } from '@ethereumjs/vm';
-import { Common, Hardfork } from '@ethereumjs/common';
-import { Account, Address, hexToBytes, bytesToHex } from '@ethereumjs/util';
-import { Interface, AbiCoder } from 'ethers';
-import { build, seconds, simulate, solidity } from '../src/index.js';
+import { DAY, build, restate, seconds, simulate, solidity } from '../src/index.js';
+import { at, compileAll, startChain, testContract } from './chain.js';
 import { randomDeal, rng } from './random.js';
 
-const TOKENS = readFileSync(new URL('./contracts/Tokens.sol', import.meta.url), 'utf8');
+const RICH = 10n ** 40n;
+const ETHER = 10n ** 18n;
+const DEPLOYER = at(98);
+const CUSTOMER = at(50); // sends money to splits
+const tokens = compileAll({ 'Tokens.sol': testContract('Tokens.sol') });
 
-function compile(source) {
-  const out = JSON.parse(
-    solc.compile(
-      JSON.stringify({
-        language: 'Solidity',
-        sources: { 'a.sol': { content: source } },
-        settings: {
-          evmVersion: 'paris',
-          optimizer: { enabled: true, runs: 200 },
-          outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } },
-        },
-      }),
-    ),
-  );
-  assert.deepEqual(
-    (out.errors || []).map(e => e.formattedMessage),
-    [],
-    source,
-  ); // warnings count as failures too
-  return Object.fromEntries(
-    Object.entries(out.contracts['a.sol']).map(([k, c]) => [
-      k,
-      { iface: new Interface(c.abi), code: '0x' + c.evm.bytecode.object },
-    ]),
-  );
-}
-const tokens = compile(TOKENS);
-const at = n => '0x' + (0x1000 + n).toString(16).padStart(40, '0');
-
-async function chain() {
-  const vm = await VM.create({ common: new Common({ chain: 'mainnet', hardfork: Hardfork.Paris }) });
-  const c = {
-    now: 1_700_000_000,
-    async raw(from, to, data, value = 0n) {
-      const r = await vm.evm.runCall({
-        caller: Address.fromString(from),
-        origin: Address.fromString(from),
-        to: to && Address.fromString(to),
-        data: hexToBytes(data),
-        value,
-        gasLimit: 30_000_000n,
-        block: {
-          header: {
-            number: 1n,
-            cliqueSigner: () => Address.zero(),
-            coinbase: Address.zero(),
-            timestamp: BigInt(c.now),
-            difficulty: 0n,
-            prevRandao: new Uint8Array(32),
-            gasLimit: 30_000_000n,
-            baseFeePerGas: 0n,
-            getBlobGasPrice: () => 1n,
-          },
-        },
-      });
-      const e = r.execResult,
-        ret = bytesToHex(e.returnValue);
-      if (e.exceptionError)
-        return {
-          ok: false,
-          why: ret.startsWith('0x08c379a0')
-            ? AbiCoder.defaultAbiCoder().decode(['string'], '0x' + ret.slice(10))[0]
-            : String(e.exceptionError.error),
-        };
-      return { ok: true, ret, address: r.createdAddress?.toString() };
-    },
-    async deploy(from, art, args = []) {
-      const r = await c.raw(from, null, art.code + art.iface.encodeDeploy(args).slice(2));
-      if (!r.ok) throw Error('deploy: ' + r.why);
-      return { address: r.address, iface: art.iface };
-    },
-    call: (from, k, fn, args = [], value = 0n) => c.raw(from, k.address, k.iface.encodeFunctionData(fn, args), value),
-    async view(k, fn, args = []) {
-      const r = await c.call(at(0), k, fn, args);
-      assert.ok(r.ok, `${fn}: ${r.why}`);
-      return k.iface.decodeFunctionResult(fn, r.ret)[0];
-    },
-    give: (a, wei) => vm.stateManager.putAccount(Address.fromString(a), Account.fromAccountData({ balance: wei })),
-    eth: async a => (await vm.stateManager.getAccount(Address.fromString(a)))?.balance ?? 0n,
-  };
-  return c;
+function compileDeal(deal) {
+  const contracts = Object.values(compileAll({ 'deal.sol': solidity(deal) }));
+  return contracts.find(({ size }) => size > 0); // the other one is the token's interface
 }
 
-async function stage(deal, tokenName = 'Token') {
-  const c = await chain(),
-    eth = deal.asset === 'eth',
-    art = Object.values(compile(solidity(deal))).find(a => a.iface.fragments.some(f => f.type === 'constructor'));
-  const names =
-    deal.kind === 'split'
-      ? deal.shares.map(s => s.to)
-      : [...new Set([deal.payer, deal.payee, deal.approver].filter(Boolean))];
-  const who = Object.fromEntries([...names, 'Stranger'].map((n, i) => [n, at(i + 1)]));
-  const rich = 10n ** 40n,
-    token = eth ? null : await c.deploy(at(99), tokens[tokenName]);
-  const args =
-    deal.kind === 'split'
-      ? [deal.shares.map(s => who[s.to])]
-      : [
-          who[deal.payer],
-          who[deal.payee],
-          ...(deal.approver && deal.approver !== deal.payer ? [who[deal.approver]] : []),
-        ];
-  const k = await c.deploy(at(98), art, eth ? args : [...args, token.address]);
-  if (eth) await c.give(at(50), rich);
-  else await c.call(at(50), token, 'mint', [at(50), rich]);
-  if (deal.payer)
-    if (eth) await c.give(who[deal.payer], rich);
+// Deploys a deal, and gives the payer and the customer plenty of money.
+async function deployDeal(deal, tokenName = 'Token') {
+  const chain = await startChain(472_222);
+  const isEth = deal.asset === 'eth';
+  const { payer, payee, approver, shares } = deal;
+  const names = shares ? shares.map(({ to }) => to) : [...new Set([payer, payee, approver].filter(Boolean))];
+  const addressOf = Object.fromEntries([...names, 'Stranger'].map((name, i) => [name, at(i + 1)]));
+  const token = isEth ? null : await chain.deploy(at(99), tokens[tokenName]);
+
+  const args = shares ? [shares.map(({ to }) => addressOf[to])] : [addressOf[payer], addressOf[payee]];
+  if (approver && approver !== payer) args.push(addressOf[approver]);
+  if (token) args.push(token.address);
+  const contract = await chain.deploy(DEPLOYER, compileDeal(deal), args);
+
+  const rich = [CUSTOMER, ...(payer ? [addressOf[payer]] : [])];
+  for (const person of rich) {
+    if (isEth) await chain.setEther(person, RICH);
     else {
-      await c.call(at(50), token, 'mint', [who[deal.payer], rich]);
-      await c.call(who[deal.payer], token, 'approve', [k.address, rich]);
+      await chain.call(person, token, 'mint', [person, RICH]);
+      await chain.call(person, token, 'approve', [contract.address, RICH]);
     }
-  return { c, k, who, token, rich, eth, balance: a => (eth ? c.eth(a) : c.view(token, 'balanceOf', [a])) };
+  }
+  const balanceOf = address => (isEth ? chain.etherOf(address) : chain.view(token, 'balanceOf', [address]));
+  return { chain, contract, addressOf, token, balanceOf };
 }
 
-async function play(deal, r, steps, tokenName) {
-  const s = await stage(deal, tokenName),
-    sim = simulate(deal),
-    log = [solidity(deal).split('\n')[3]];
-  const people = Object.keys(s.who),
-    span = deal.refundAfter || deal.over || (deal.every && { ...deal.every, n: deal.every.n * deal.count });
+const lengthOf = ({ refundAfter, over, every, count }) => {
+  if (refundAfter || over) return seconds(refundAfter || over);
+  return every ? seconds(every) * count : 0;
+};
+
+async function playDeal(deal, dice, steps, tokenName) {
+  const { chain, contract, addressOf, token, balanceOf } = await deployDeal(deal, tokenName);
+  const sim = simulate(deal);
+  const log = [restate(deal)];
+  const people = Object.keys(addressOf);
+  const length = lengthOf(deal);
+
+  // Money arriving at a split, or somebody collecting. Either way, both sides do it and give their results.
+  const playSplit = async () => {
+    if (dice.chance(0.4)) {
+      const amount = BigInt(dice.int(0, 1e6)) * dice.pick([1n, 999983n]);
+      return {
+        name: `deposit ${amount}`,
+        expected: sim.deposit(amount),
+        actual: token
+          ? await chain.call(CUSTOMER, token, 'transfer', [contract.address, amount])
+          : await chain.raw(CUSTOMER, contract.address, '0x', amount),
+      };
+    }
+    const share = dice.int(0, deal.shares.length);
+    return {
+      name: `release ${share}`,
+      expected: sim.release(share),
+      actual: await chain.call(at(77), contract, 'release', [share]),
+    };
+  };
+  const { payer, payee, approver } = deal;
+  const usualPerson = { fund: payer, refund: payer, cancel: payer, approve: approver, claim: payee };
+  const FIRST_MOVES = ['fund', 'fund', 'claim', 'approve'];
+  const MOVES = ['fund', 'approve', 'approve', 'approve', 'refund', 'claim', 'claim', 'cancel'];
+  const playMove = async isFirst => {
+    const anyone = dice.chance(0.7) ? null : dice.pick(people);
+    const fn = dice.pick(isFirst ? FIRST_MOVES : MOVES);
+    if (!sim[fn]) return null;
+    const who = anyone || usualPerson[fn];
+    const args = fn === 'approve' ? [dice.int(0, deal.milestones.length)] : [];
+    const expected = sim[fn](who, ...args);
+    const value = fn === 'fund' && !token && expected.ok ? sim.total : 0n;
+    const actual = await chain.call(addressOf[who], contract, fn, args, value);
+    return { name: `${who} ${fn} ${args}`, expected, actual };
+  };
+
   for (let i = 0; i < steps; i++) {
-    const jump = span ? Math.floor(seconds(span) * r.pick([0, 0, 0.05, 0.2, 0.5, 1])) + r.pick([0, 0, 1, -1]) : 5;
+    // Jump by part of the deal's length, give or take a second, to land on both sides of its deadlines.
+    const jump = length ? Math.floor(length * dice.pick([0, 0, 0.05, 0.2, 0.5, 1])) + dice.pick([0, 0, 1, -1]) : 5;
     if (jump > 0) {
-      s.c.now += jump;
+      chain.now += jump;
       sim.wait(jump);
     }
-    let act, mine, theirs;
-    const from = r.f() < 0.7 ? null : r.pick(people);
-    if (deal.kind === 'split') {
-      if (r.f() < 0.4) {
-        const x = BigInt(r.int(0, 1e6)) * r.pick([1n, 999983n]);
-        act = `deposit ${x}`;
-        mine = sim.deposit(x);
-        theirs = s.eth
-          ? await s.c.raw(at(50), s.k.address, '0x', x)
-          : await s.c.call(at(50), s.token, 'transfer', [s.k.address, x]);
-      } else {
-        const n = r.int(0, deal.shares.length);
-        act = `release ${n}`;
-        mine = sim.release(n);
-        theirs = await s.c.call(at(77), s.k, 'release', [n]);
-      }
-    } else {
-      const fn = r.pick(
-        i === 0
-          ? ['fund', 'fund', 'claim', 'approve']
-          : ['fund', 'approve', 'approve', 'approve', 'refund', 'claim', 'claim', 'cancel'],
-      );
-      if (!sim[fn]) continue;
-      const p =
-          from ||
-          { fund: deal.payer, refund: deal.payer, cancel: deal.payer, approve: deal.approver, claim: deal.payee }[fn],
-        n = fn === 'approve' ? [r.int(0, deal.milestones.length)] : [];
-      act = `${p} ${fn} ${n}`;
-      mine = sim[fn](p, ...n);
-      theirs = await s.c.call(
-        s.who[p],
-        s.k,
-        fn,
-        n,
-        fn === 'fund' && s.eth && p === deal.payer && sim.state.fundedAt !== null && mine.ok ? sim.total : 0n,
-      );
-    }
-    log.push(`t=${sim.state.now} ${act} -> ${mine.ok ? 'ok ' + mine.amount : mine.why}`);
-    assert.equal(theirs.ok, mine.ok, `${log.join('\n')}\nEVM said: ${theirs.why || 'ok'}`);
-    if (!mine.ok) assert.equal(theirs.why, mine.why, log.join('\n'));
-    assert.equal(await s.balance(s.k.address), sim.state.held, log.join('\n'));
-    if (sim.earned) assert.equal(await s.c.view(s.k, 'earned'), sim.earned(), log.join('\n'));
-    for (const [n, a] of Object.entries(s.who))
-      if (n !== deal.payer) assert.equal(await s.balance(a), sim.state.paid[n] || 0n, `${n}\n${log.join('\n')}`);
-    if (deal.payer && sim.state.fundedAt !== null)
-      assert.equal(await s.balance(s.who[deal.payer]), s.rich - sim.total + sim.state.back, log.join('\n'));
+    const move = deal.kind === 'split' ? await playSplit() : await playMove(i === 0);
+    if (!move) continue;
+    const { name, expected, actual } = move;
+    const { state } = sim;
+    log.push(`t=${state.now} ${name} -> ${expected.ok ? 'ok ' + expected.amount : expected.why}`);
+    const history = log.join('\n');
+    assert.equal(actual.ok, expected.ok, `${history}\nEVM said: ${actual.why || 'ok'}`);
+    if (!expected.ok) assert.equal(actual.why, expected.why, history);
+    assert.equal(await balanceOf(contract.address), state.held, history);
+    if (sim.earned) assert.equal(await chain.view(contract, 'earned'), sim.earned(), history);
+    for (const [person, address] of Object.entries(addressOf))
+      if (person !== payer) assert.equal(await balanceOf(address), state.paid[person] || 0n, `${person}\n${history}`);
+    if (payer && state.fundedAt !== null)
+      assert.equal(await balanceOf(addressOf[payer]), RICH - sim.total + state.back, history);
   }
-  return sim;
 }
 
 const GAMES = Number(process.env.GAMES || 120);
+const SEED = Number(process.env.SEED || 11);
 test(`${GAMES} random deals: contract and simulator agree on every step`, async () => {
-  const r = rng(Number(process.env.SEED || 11)),
-    seen = {};
+  const dice = rng(SEED);
+  const seen = new Set();
   for (let i = 0; i < GAMES; i++) {
-    const d = randomDeal(r);
-    seen[`${d.kind} in ${d.asset}`] = (seen[`${d.kind} in ${d.asset}`] || 0) + 1;
-    await play(d, r, 25, r.pick(['Token', 'Quiet']));
+    const deal = randomDeal(dice);
+    seen.add(`${deal.kind} in ${deal.asset}`);
+    await playDeal(deal, dice, 25, dice.pick(['Token', 'Quiet']));
   }
-  assert.equal(Object.keys(seen).length, 8, 'every kind of deal in both currencies');
+  assert.equal(seen.size, 8, 'every kind of deal in both currencies');
 });
 
+// Deploys a deal written in words, with a shortcut for calling it by name.
+async function open(text, tokenName) {
+  const world = await deployDeal(build(text).deal, tokenName);
+  const { chain, contract, addressOf } = world;
+  return { ...world, act: (who, fn, args, value) => chain.call(addressOf[who], contract, fn, args, value) };
+}
+
 test('the refund date is exact to the second', async () => {
-  const { deal } = build('Pay Ana 1 ETH when done. Refund after 30 days'),
-    s = await stage(deal);
-  await s.c.call(s.who.You, s.k, 'fund', [], 10n ** 18n);
-  s.c.now += 30 * 86400 - 1;
-  assert.equal((await s.c.call(s.who.You, s.k, 'refund')).why, 'too early');
-  s.c.now += 1;
-  assert.equal((await s.c.call(s.who.You, s.k, 'approve', [0])).why, 'too late');
-  assert.ok((await s.c.call(s.who.You, s.k, 'refund')).ok);
+  const { chain, act } = await open('Pay Ana 1 ETH when done. Refund after 30 days');
+  await act('You', 'fund', [], ETHER);
+  chain.now += 30 * DAY - 1;
+  assert.equal((await act('You', 'refund')).why, 'too early');
+  chain.now += 1;
+  assert.equal((await act('You', 'approve', [0])).why, 'too late');
+  assert.ok((await act('You', 'refund')).ok);
 });
 
 test('funding needs the exact amount', async () => {
-  const s = await stage(build('Pay Ana 1 ETH when done. Refund after 30 days').deal);
-  for (const v of [0n, 10n ** 18n - 1n, 10n ** 18n + 1n])
-    assert.equal((await s.c.call(s.who.You, s.k, 'fund', [], v)).why, 'wrong amount');
+  const { act } = await open('Pay Ana 1 ETH when done. Refund after 30 days');
+  for (const value of [0n, ETHER - 1n, ETHER + 1n])
+    assert.equal((await act('You', 'fund', [], value)).why, 'wrong amount');
 });
 
 test('a token that says no is treated as a failed payment', async () => {
-  const s = await stage(build('Pay Ana $5 when done. Refund after 30 days').deal, 'Liar');
-  assert.ok((await s.c.call(s.who.You, s.k, 'fund')).ok);
-  assert.equal((await s.c.call(s.who.You, s.k, 'approve', [0])).why, 'transfer failed');
-  assert.equal(await s.c.view(s.k, 'released', [0]), false);
+  const { chain, contract, act } = await open('Pay Ana $5 when done. Refund after 30 days', 'Liar');
+  assert.ok((await act('You', 'fund')).ok);
+  assert.equal((await act('You', 'approve', [0])).why, 'transfer failed');
+  assert.equal(await chain.view(contract, 'released', [0]), false);
 });
 
 test('a payee that calls back in while being paid gets nothing extra', async () => {
-  for (const [text, fn, args] of [
-    ['Pay Ana 1 ETH every day 5 times', 'claim', []],
-    ['Vest 9 ETH to Ana over 9 days', 'claim', []],
-  ]) {
-    const { deal } = build(text),
-      c = await chain(),
-      art = Object.values(compile(solidity(deal)))[0],
-      thief = await c.deploy(at(60), tokens.Thief),
-      payer = at(1);
-    await c.give(payer, 10n ** 30n);
-    const k = await c.deploy(at(98), art, [payer, thief.address]),
-      total = simulate(deal).total;
-    assert.ok((await c.call(payer, k, 'fund', [], total)).ok);
-    await c.call(at(60), thief, 'aim', [k.address, k.iface.encodeFunctionData(fn, args)]);
-    c.now += 2 * 86400;
-    assert.ok((await c.call(at(60), thief, 'go')).ok);
-    assert.equal(await c.view(thief, 'tries'), 1n);
-    assert.equal(await c.eth(thief.address), 2n * 10n ** 18n);
+  for (const text of ['Pay Ana 1 ETH every day 5 times', 'Vest 9 ETH to Ana over 9 days']) {
+    const { deal } = build(text);
+    const chain = await startChain(472_222);
+    const thiefOwner = at(60);
+    const thief = await chain.deploy(thiefOwner, tokens.Thief);
+    const payer = at(1);
+    await chain.setEther(payer, 10n ** 30n);
+    const contract = await chain.deploy(DEPLOYER, compileDeal(deal), [payer, thief.address]);
+    assert.ok((await chain.call(payer, contract, 'fund', [], simulate(deal).total)).ok);
+    await chain.call(thiefOwner, thief, 'aim', [contract.address, contract.iface.encodeFunctionData('claim', [])]);
+    chain.now += 2 * DAY;
+    assert.ok((await chain.call(thiefOwner, thief, 'go')).ok);
+    assert.equal(await chain.view(thief, 'tries'), 1n);
+    assert.equal(await chain.etherOf(thief.address), 2n * ETHER);
   }
 });
 
 test('a cliff opens on the exact second, and vesting ends with every cent paid', async () => {
-  const { deal } = build('Vest $1,000 to Ana over 3 years with a 1 year cliff'),
-    s = await stage(deal);
-  assert.ok((await s.c.call(s.who.You, s.k, 'fund')).ok);
-  s.c.now += 365 * 86400 - 1;
-  assert.equal((await s.c.call(s.who.Ana, s.k, 'claim')).why, 'nothing due');
-  s.c.now += 1;
-  assert.equal(await s.c.view(s.k, 'earned'), 333_333_333n);
-  assert.ok((await s.c.call(s.who.Ana, s.k, 'claim')).ok);
-  s.c.now += 2 * 365 * 86400;
-  assert.ok((await s.c.call(s.who.Ana, s.k, 'claim')).ok);
-  assert.equal(await s.balance(s.who.Ana), 1_000_000_000n);
-  assert.equal(await s.balance(s.k.address), 0n);
+  const world = await open('Vest $1,000 to Ana over 3 years with a 1 year cliff');
+  const { chain, contract, addressOf, balanceOf, act } = world;
+  assert.ok((await act('You', 'fund')).ok);
+  chain.now += 365 * DAY - 1;
+  assert.equal((await act('Ana', 'claim')).why, 'nothing due');
+  chain.now += 1;
+  assert.equal(await chain.view(contract, 'earned'), 333_333_333n);
+  assert.ok((await act('Ana', 'claim')).ok);
+  chain.now += 2 * 365 * DAY;
+  assert.ok((await act('Ana', 'claim')).ok);
+  assert.equal(await balanceOf(addressOf.Ana), 1_000_000_000n);
+  assert.equal(await balanceOf(contract.address), 0n);
 });

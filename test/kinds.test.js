@@ -1,295 +1,342 @@
 // The nine bigger kinds. Random deals of each kind are written out, read back, compiled, and played beside the simulator by
 // random people pressing random buttons, with random prices and reports from a stand-in for Chainlink.
+//   GAMES, STEPS and SEED change the run. KIND=loan,pool runs only those kinds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { AbiCoder } from 'ethers';
-import { parse, restate, simulate, solidity } from '../src/index.js';
+import { DAY, parse, restate, simulate, solidity } from '../src/index.js';
 import { KINDS } from '../src/kinds.js';
 import { trace } from '../src/trace.js';
-import { at, chain, compileAll } from './chain.js';
-import { rng } from './random.js';
+import { at, compileAll, startChain, testContract } from './chain.js';
+import { rng, sortedJson } from './random.js';
 
-const GAMES = Number(process.env.GAMES || 12),
-  STEPS = Number(process.env.STEPS || 70),
-  SEED = Number(process.env.SEED || 1),
-  RICH = 10n ** 36n,
-  abi = AbiCoder.defaultAbiCoder(),
-  file = f => readFileSync(new URL('./contracts/' + f, import.meta.url), 'utf8');
-const T = compileAll({ 't.sol': file('Tokens.sol') }).Token,
-  P = compileAll({ 'p.sol': file('PriceFeed.sol') }).PriceFeed,
-  FORWARDER = at(900),
-  OWNER = at(901);
-const dice = seed => {
-  const r = rng(seed);
-  return {
-    ...r,
-    cash: () => String(BigInt(r.int(1, 999999)) * r.pick([1n, 10n ** 4n, 10n ** 6n])),
-    coins: () => String(BigInt(r.int(1, 99999)) * r.pick([10n ** 9n, 10n ** 14n, 10n ** 16n])),
-    days: hi => ({ n: r.int(1, hi), unit: r.pick(['hour', 'day']) }),
-  };
-};
-const only = (process.env.KIND || '').split(',').filter(Boolean),
-  all = Object.values(KINDS).filter(k => !only.length || only.includes(k.id)),
-  sorted = o =>
-    JSON.stringify(o, (k, v) =>
-      v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v,
-    );
-const fields = d => {
-  const { kind, left, refundTo, buyer, payer, taker, insurer, covered, ...x } = d;
-  return x;
-};
+const GAMES = Number(process.env.GAMES || 12);
+const STEPS = Number(process.env.STEPS || 70);
+const SEED = Number(process.env.SEED || 1);
+const only = (process.env.KIND || '').split(',').filter(Boolean);
+const kinds = Object.values(KINDS).filter(({ id }) => !only.length || only.includes(id));
 
-for (const k of all)
-  test(`${k.id}: 500 random deals survive being written out and read back`, () => {
-    const r = dice(SEED);
+const RICH_DOLLARS = 10n ** 36n;
+const RICH_ETHER = 10n ** 40n;
+const DEPLOYER = at(99);
+const FORWARDER = at(900);
+const WORKFLOW_OWNER = at(901);
+// The workflow's id, its name, its owner, and two bytes that Chainlink adds at the end.
+const METADATA = '0x' + '11'.repeat(32) + '22'.repeat(10) + WORKFLOW_OWNER.slice(2) + '0001';
+const { Token } = compileAll({ 'Tokens.sol': testContract('Tokens.sol') });
+const { PriceFeed } = compileAll({ 'PriceFeed.sol': testContract('PriceFeed.sol') });
+const encodeReport = ([what, value]) => AbiCoder.defaultAbiCoder().encode(['uint256', 'int256'], [what, value]);
+
+const randomOf = (kind, dice) => ({ kind: kind.id, ...kind.random(dice) });
+
+// Some fields only repeat who said a sentence, like "Refund Ben". The random deals don't always fill them in the same way.
+const REPEATS = ['left', 'refundTo', 'buyer', 'payer', 'taker', 'insurer', 'covered'];
+const mainFields = deal => Object.fromEntries(Object.entries(deal).filter(([name]) => !REPEATS.includes(name)));
+
+for (const kind of kinds)
+  test(`${kind.id}: 500 random deals survive being written out and read back`, () => {
+    const dice = rng(SEED);
     for (let i = 0; i < 500; i++) {
-      const d = { kind: k.id, ...k.random(r) },
-        t = restate(d),
-        p = parse(t);
-      assert.ok(p.ok, t + JSON.stringify(p.issues));
-      assert.equal(restate(p.deal), t);
-      assert.equal(sorted(fields(p.deal)), sorted(fields(d)));
-      assert.equal(solidity(p.deal), solidity(d));
+      const deal = randomOf(kind, dice);
+      const text = restate(deal);
+      const back = parse(text);
+      assert.ok(back.ok, text + JSON.stringify(back.issues));
+      assert.equal(restate(back.deal), text);
+      assert.equal(sortedJson(mainFields(back.deal)), sortedJson(mainFields(deal)));
+      assert.equal(solidity(back.deal), solidity(deal));
     }
   });
 
-export async function world(d) {
-  const k = KINDS[d.kind],
-    c = await chain(1000),
-    code = solidity(d),
-    art = Object.values(compileAll({ 'k.sol': code })).find(a => a.size > 0),
-    who = {},
-    B = simulate(d),
-    t0 = c.now,
-    log = [restate(d)];
-  const addr = n => (who[n] ??= n === 'Chainlink' ? FORWARDER : at(100 + Object.keys(who).length)),
-    tok = await c.deploy(at(99), T),
-    feed = await c.deploy(at(99), P);
-  const args = art.iface.deploy.inputs.map(i => {
-      const n = i.name.slice(0, -1);
-      if (n === 'token') return tok.address;
-      if (n === 'feed') return feed.address;
-      if (n === 'forwarder') return FORWARDER;
-      if (n === 'workflowOwner') return OWNER;
-      assert.ok(n in d, n);
-      return Array.isArray(d[n]) ? d[n].map(addr) : addr(d[n]);
-    }),
-    K = await c.deploy(at(99), art, args);
-  const ready = async n => {
-      if (ready[n]) return;
-      ready[n] = 1;
-      const a = addr(n);
-      await c.fundEth(a);
-      await c.call(a, tok, 'mint', [a, RICH]);
-      await c.call(a, tok, 'approve', [K.address, RICH]);
+// A deployed deal beside its simulator. Every move goes to both, and they have to agree.
+async function startWorld(deal) {
+  const chain = await startChain(1000);
+  const code = solidity(deal);
+  const codeLines = code.split('\n');
+  const compiled = Object.values(compileAll({ 'deal.sol': code })).find(({ size }) => size > 0);
+  const sim = simulate(deal);
+  const { S: state } = sim;
+  const log = [restate(deal)];
+  const history = () => log.join('\n');
+
+  const addresses = {};
+  const addressOf = name =>
+    (addresses[name] ??= name === 'Chainlink' ? FORWARDER : at(100 + Object.keys(addresses).length));
+  const token = await chain.deploy(DEPLOYER, Token);
+  const priceFeed = await chain.deploy(DEPLOYER, PriceFeed);
+  // The constructor's parameters are named after the deal's fields, so they can be filled in by name.
+  const known = {
+    token: token.address,
+    feed: priceFeed.address,
+    forwarder: FORWARDER,
+    workflowOwner: WORKFLOW_OWNER,
+  };
+  const args = compiled.iface.deploy.inputs.map(input => {
+    const name = input.name.slice(0, -1); // without the underscore
+    if (name in known) return known[name];
+    assert.ok(name in deal, name);
+    return Array.isArray(deal[name]) ? deal[name].map(addressOf) : addressOf(deal[name]);
+  });
+  const contract = await chain.deploy(DEPLOYER, compiled, args);
+
+  const funded = new Set();
+  const giveMoney = async name => {
+    if (funded.has(name)) return;
+    funded.add(name);
+    const person = addressOf(name);
+    await chain.setEther(person, RICH_ETHER);
+    await chain.call(person, token, 'mint', [person, RICH_DOLLARS]);
+    await chain.call(person, token, 'approve', [contract.address, RICH_DOLLARS]);
+  };
+  // In the simulator, a person in the arguments is { who }.
+  const toArgument = value => {
+    if (value?.who) return addressOf(value.who);
+    return typeof value === 'number' ? BigInt(value) : value;
+  };
+
+  // The line-by-line picture has to show real lines, and one refusal at most.
+  const checkTrace = (fn, result) => {
+    const rows = trace(code, fn, result);
+    assert.ok(rows, fn);
+    const refusals = rows.filter(row => row.state === 'no');
+    assert.equal(refusals.length, result.ok ? 0 : 1, `${fn}: ${result.why}`);
+    for (const row of rows) {
+      assert.equal(codeLines[row.line - 1].trim(), row.code);
+      if (row.why) assert.notEqual(row.text, row.why, `no question for “${row.why}”`);
+    }
+  };
+
+  const world = {
+    sim,
+    state,
+    chain,
+    contract,
+    addressOf,
+    wait(secs) {
+      chain.now += secs;
+      sim.wait(secs);
     },
-    real = x => (x?.who ? addr(x.who) : typeof x === 'number' ? BigInt(x) : x);
-  const meta = '0x' + '11'.repeat(32) + '22'.repeat(10) + OWNER.slice(2) + '0001';
-  return {
-    B,
-    c,
-    K,
-    code,
-    log,
-    addr,
-    tok,
-    wait(s) {
-      c.now += s;
-      B.wait(s);
+    async setPrice(price) {
+      sim.feed(price);
+      await chain.call(at(9), priceFeed, 'set', [price]);
     },
-    async price(v) {
-      B.feed(v);
-      await c.call(at(9), feed, 'set', [v]);
-    },
-    async go(m) {
-      await ready(m.who);
-      const S = B.S,
-        had = [S.usd, S.eth],
-        x = B.go(m),
-        args =
-          m.fn === 'onReport' ? [m.meta || meta, abi.encode(['uint256', 'int256'], m.args)] : (m.args || []).map(real),
-        y = await c.call(addr(m.who), K, m.fn, args, m.value || 0n);
-      log.push(`${m.who} ${m.fn}(${(m.args || []).map(a => a?.who || a)}) ${m.value || ''} → ${x.ok ? 'ok' : x.why}`);
-      const L = log.join('\n');
-      assert.equal(y.ok, x.ok, L + '\nEVM: ' + (y.why || 'ok'));
-      if (!x.ok) assert.equal(y.why, x.why, L);
-      if (!x.ok) assert.deepEqual([S.usd, S.eth], had);
-      const rows = trace(code, m.fn, x);
-      assert.ok(rows, m.fn);
-      const bad = rows.filter(z => z.state === 'no');
-      assert.equal(bad.length, x.ok ? 0 : 1, `${m.fn}: ${x.why}`);
-      for (const z of rows) {
-        assert.equal(code.split('\n')[z.line - 1].trim(), z.code);
-        if (z.why) assert.notEqual(z.text, z.why, `no question for “${z.why}”`);
+    // Plays one move on both sides. `expected` replaces the simulator's answer for things it doesn't model.
+    async play(move, { metadata = METADATA, expected } = {}) {
+      const { who, fn, args = [], value } = move;
+      await giveMoney(who);
+      const before = [state.usd, state.eth];
+      const result = expected || sim.go(move);
+      const callArgs = fn === 'onReport' ? [metadata, encodeReport(args)] : args.map(toArgument);
+      const actual = await chain.call(addressOf(who), contract, fn, callArgs, value || 0n);
+      const said = args.map(arg => arg?.who || arg);
+      log.push(`${who} ${fn}(${said}) ${value || ''} → ${result.ok ? 'ok' : result.why}`);
+      assert.equal(actual.ok, result.ok, `${history()}\nEVM: ${actual.why || 'ok'}`);
+      if (!result.ok) {
+        assert.equal(actual.why, result.why, history());
+        assert.deepEqual([state.usd, state.eth], before);
       }
-      return x;
+      checkTrace(fn, result);
+      return result;
     },
+    // Compares what the contract says about itself, and every balance.
     async check() {
-      const S = B.S,
-        L = log.join('\n');
-      for (const [f, a, x] of B.views())
-        assert.equal(
-          String(await c.view(K, f, a.map(real))).toLowerCase(),
-          String(x?.who ? addr(x.who) : x).toLowerCase(),
-          `${f}\n${L}`,
-        );
-      assert.equal(await c.view(tok, 'balanceOf', [K.address]), S.usd, 'dollars\n' + L);
-      assert.equal(await c.eth(K.address), S.eth, 'ETH\n' + L);
-      for (const n of Object.keys(who)) {
-        if (n === 'Chainlink' || !ready[n]) continue;
-        assert.equal((await c.view(tok, 'balanceOf', [addr(n)])) - RICH, S.net[n] || 0n, n + '\n' + L);
-        assert.equal((await c.eth(addr(n))) - 10n ** 40n, S.netEth[n] || 0n, n + '\n' + L);
+      for (const [fn, viewArgs, value] of sim.views()) {
+        const actual = await chain.view(contract, fn, viewArgs.map(toArgument));
+        const expected = value?.who ? addressOf(value.who) : value;
+        assert.equal(String(actual).toLowerCase(), String(expected).toLowerCase(), `${fn}\n${history()}`);
       }
-      for (const [f, o] of [
-        ['owed', S.owed],
-        ['owedEth', S.owedEth],
-      ])
-        if (K.iface.getFunction(f))
-          for (const n of Object.keys(o)) assert.equal(await c.view(K, f, [addr(n)]), o[n], f + n + '\n' + L);
+      const dollarsOf = address => chain.view(token, 'balanceOf', [address]);
+      assert.equal(await dollarsOf(contract.address), state.usd, 'dollars\n' + history());
+      assert.equal(await chain.etherOf(contract.address), state.eth, 'ETH\n' + history());
+      for (const name of funded) {
+        if (name === 'Chainlink') continue;
+        const person = addressOf(name);
+        const message = `${name}\n${history()}`;
+        assert.equal((await dollarsOf(person)) - RICH_DOLLARS, state.net[name] || 0n, message);
+        assert.equal((await chain.etherOf(person)) - RICH_ETHER, state.netEth[name] || 0n, message);
+      }
+      for (const ledger of ['owed', 'owedEth']) {
+        if (!contract.iface.getFunction(ledger)) continue;
+        for (const [name, amount] of Object.entries(state[ledger]))
+          assert.equal(
+            await chain.view(contract, ledger, [addressOf(name)]),
+            amount,
+            `${ledger} ${name}\n${history()}`,
+          );
+      }
     },
   };
+  return world;
 }
-for (const k of all)
-  test(`${k.id}: ${GAMES} random games, contract and simulator agree on everything`, async () => {
-    const r = dice(SEED + 7),
-      seen = {};
-    for (let g = 0; g < GAMES; g++) {
-      const d = { kind: k.id, ...k.random(r) },
-        w = await world(d),
-        { B } = w,
-        fair = d.deposit ? (BigInt(d.floor || d.amount) * 10n ** 20n) / BigInt(d.deposit) : 3000n * 10n ** 8n;
-      if (k.oracle === 'price' && r.f() < 0.9) await w.price(fair + 1n);
-      for (let i = 0; i < STEPS; i++) {
-        const x = r.f();
-        if (x < 0.16) {
-          w.wait(r.pick([1, 3600, 10800, 86400, ...B.jumps.map(j => j[1])]));
-          if (k.oracle === 'price' && r.f() < 0.7)
-            await w.price((fair * BigInt(r.pick([0, 50, 90, 99, 100, 101, 150]))) / 100n + BigInt(r.int(-1, 1)));
+
+// Mostly the moves the page offers, with some of the numbers and people changed.
+function randomMove(sim, dice) {
+  const move = { ...dice.pick(sim.moves()) };
+  if (dice.chance(0.08)) move.who = dice.pick([...sim.people, 'A stranger']);
+  if (move.args && dice.chance(0.3))
+    move.args = move.args.map(arg => {
+      if (typeof arg === 'bigint') return (arg * BigInt(dice.int(0, 30))) / 10n;
+      if (typeof arg === 'number' && dice.chance(0.5)) return Math.max(0, arg + dice.int(-1, 1));
+      return arg;
+    });
+  if (move.value !== undefined && dice.chance(0.1)) move.value += 1n;
+  return move;
+}
+function randomReport(sim, dice) {
+  const args = dice.chance(0.85) ? dice.pick(sim.facts).args : [dice.int(0, 3), dice.int(-50, 50)];
+  return { who: 'Chainlink', fn: 'onReport', args };
+}
+
+for (const kind of kinds)
+  test(`${kind.id}: ${GAMES} random games, contract and simulator agree on everything`, async () => {
+    const dice = rng(SEED + 7);
+    const usesPrice = kind.oracle === 'price';
+    const seen = new Set();
+    for (let game = 0; game < GAMES; game++) {
+      const deal = randomOf(kind, dice);
+      const world = await startWorld(deal);
+      const { sim } = world;
+      // The price where the deposit is worth exactly what it backs, which is where the rules change.
+      const edgePrice = usesPrice ? (BigInt(deal.floor || deal.amount) * 10n ** 20n) / BigInt(deal.deposit) : null;
+      if (usesPrice && dice.chance(0.9)) await world.setPrice(edgePrice + 1n);
+      for (let step = 0; step < STEPS; step++) {
+        const roll = dice.next();
+        if (roll < 0.16) {
+          world.wait(dice.pick([1, 3600, 10800, DAY, ...sim.jumps.map(([, secs]) => secs)]));
+          if (usesPrice && dice.chance(0.7)) {
+            const percent = BigInt(dice.pick([0, 50, 90, 99, 100, 101, 150]));
+            await world.setPrice((edgePrice * percent) / 100n + BigInt(dice.int(-1, 1)));
+          }
           continue;
         }
-        B.refresh?.();
-        const ms = B.moves();
-        let m = { ...r.pick(ms) };
-        if (B.facts && x < 0.4) {
-          const f = r.pick(B.facts);
-          m = { who: 'Chainlink', fn: 'onReport', args: r.f() < 0.85 ? f.args : [r.int(0, 3), r.int(-50, 50)] };
-        } else {
-          if (r.f() < 0.08) m.who = r.pick([...B.people, 'A stranger']);
-          if (m.args && r.f() < 0.3)
-            m.args = m.args.map(a =>
-              typeof a === 'bigint'
-                ? (a * BigInt(r.int(0, 30))) / 10n
-                : typeof a === 'number' && r.f() < 0.5
-                  ? Math.max(0, a + r.int(-1, 1))
-                  : a,
-            );
-          if (m.value !== undefined && r.f() < 0.1) m.value += 1n;
-        }
-        const y = await w.go(m);
-        seen[m.fn + (y.ok ? '' : ': ' + y.why)] = 1;
-        if (i % 3 === 0) await w.check();
+        sim.refresh?.();
+        const move = sim.facts && roll < 0.4 ? randomReport(sim, dice) : randomMove(sim, dice);
+        const result = await world.play(move);
+        seen.add(move.fn + (result.ok ? '' : ': ' + result.why));
+        if (step % 3 === 0) await world.check();
       }
-      await w.check();
+      await world.check();
     }
-    console.log(`# ${k.id}: ` + Object.keys(seen).sort().join(', '));
+    console.log(`# ${kind.id}: ${[...seen].sort().join(', ')}`);
   });
-const game = async (text, price) => {
-    const p = parse(text);
-    assert.ok(p.ok, JSON.stringify(p.issues));
-    const w = await world(p.deal);
-    if (price) await w.price(price);
-    w.do = async (who, fn, args, value) => {
-      const x = await w.go({ who, fn, args, value });
-      await w.check();
-      return x;
-    };
-    return w;
-  },
-  D = 10n ** 6n,
-  X = 10n ** 18n,
-  P8 = 10n ** 8n,
-  day = 86400;
+
+// ---- exact edges, on deals written in words
+const DOLLAR = 10n ** 6n;
+const ETHER = 10n ** 18n;
+const USD_PER_ETH = 10n ** 8n; // Chainlink's price has 8 decimals
+
+async function open(text, price) {
+  const result = parse(text);
+  assert.ok(result.ok, JSON.stringify(result.issues));
+  const world = await startWorld(result.deal);
+  if (price) await world.setPrice(price);
+  // Plays a move, compares everything, and returns the reason if it was refused.
+  world.act = async (who, fn, args, value) => {
+    const move = await world.play({ who, fn, args, value });
+    await world.check();
+    return move.ok ? 'ok' : move.why;
+  };
+  return world;
+}
+
 if (!only.length) {
   test('loan: healthy, exactly at the limit, one cent under, late, and an old price', async () => {
-    const T =
+    const openLoan = async () => {
+      const world = await open(
         'Ben borrows $1,000 from Ana and leaves 1 ETH. Ben pays back $1,100 within 30 days. Ana can take the ETH if it’s worth less than $1,300.',
-      open = async () => {
-        const w = await game(T, 2000n * P8);
-        await w.do('Ben', 'deposit', [], X);
-        await w.do('Ana', 'lend');
-        return w;
-      };
-    let w = await open();
-    assert.equal((await w.do('Ana', 'takeDeposit')).why, 'the loan is healthy');
-    await w.price(1300n * P8);
-    assert.equal((await w.do('Ana', 'takeDeposit')).why, 'the loan is healthy');
-    await w.price(1300n * P8 - 100n);
-    assert.ok((await w.do('Ana', 'takeDeposit')).ok);
-    assert.ok(w.B.S.owedEth.Ben > 0n);
-    w = await open();
-    w.wait(30 * day - 1);
-    await w.price(5000n * P8);
-    assert.equal((await w.do('Ana', 'takeDeposit')).why, 'the loan is healthy');
-    w.wait(1);
-    assert.ok((await w.do('Ana', 'takeDeposit')).ok);
-    assert.equal(w.B.S.owedEth.Ana, (X * 1100n) / 5000n);
-    w = await open();
-    w.wait(10799);
-    assert.equal((await w.do('Ana', 'takeDeposit')).why, 'the loan is healthy');
-    w.wait(1);
-    assert.equal((await w.do('Ana', 'takeDeposit')).why, 'old price');
-    await w.price(0n);
-    assert.equal((await w.do('Ana', 'takeDeposit')).why, 'no price');
-    await w.price(500n * P8);
-    await w.do('Ana', 'takeDeposit');
-    assert.equal(w.B.S.owedEth.Ana, X);
-    assert.equal(w.B.S.owedEth.Ben || 0n, 0n);
-    w = await open();
-    w.wait(40 * day);
-    assert.ok((await w.do('Ben', 'repay')).ok);
-    assert.equal(w.B.S.owedEth.Ben, X);
+        2000n * USD_PER_ETH,
+      );
+      assert.equal(await world.act('Ben', 'deposit', [], ETHER), 'ok');
+      assert.equal(await world.act('Ana', 'lend'), 'ok');
+      return world;
+    };
+    const HEALTHY = 'the loan is healthy';
+
+    const falling = await openLoan();
+    assert.equal(await falling.act('Ana', 'takeDeposit'), HEALTHY);
+    await falling.setPrice(1300n * USD_PER_ETH);
+    assert.equal(await falling.act('Ana', 'takeDeposit'), HEALTHY);
+    await falling.setPrice(1300n * USD_PER_ETH - 100n);
+    assert.equal(await falling.act('Ana', 'takeDeposit'), 'ok');
+    assert.ok(falling.state.owedEth.Ben > 0n);
+
+    const late = await openLoan();
+    late.wait(30 * DAY - 1);
+    await late.setPrice(5000n * USD_PER_ETH);
+    assert.equal(await late.act('Ana', 'takeDeposit'), HEALTHY);
+    late.wait(1);
+    assert.equal(await late.act('Ana', 'takeDeposit'), 'ok');
+    assert.equal(late.state.owedEth.Ana, (ETHER * 1100n) / 5000n);
+
+    const quiet = await openLoan();
+    quiet.wait(10799);
+    assert.equal(await quiet.act('Ana', 'takeDeposit'), HEALTHY);
+    quiet.wait(1);
+    assert.equal(await quiet.act('Ana', 'takeDeposit'), 'old price');
+    await quiet.setPrice(0n);
+    assert.equal(await quiet.act('Ana', 'takeDeposit'), 'no price');
+    await quiet.setPrice(500n * USD_PER_ETH);
+    assert.equal(await quiet.act('Ana', 'takeDeposit'), 'ok');
+    assert.equal(quiet.state.owedEth.Ana, ETHER);
+    assert.equal(quiet.state.owedEth.Ben || 0n, 0n);
+
+    const paidLate = await openLoan();
+    paidLate.wait(40 * DAY);
+    assert.equal(await paidLate.act('Ben', 'repay'), 'ok');
+    assert.equal(paidLate.state.owedEth.Ben, ETHER);
   });
+
   test('priced: exact change, a deposit that falls short, and an old price', async () => {
-    const T =
+    const TEXT =
       'Ben pays Ana $2,000 in ETH when the site is live. Ben approves. Ben leaves 1 ETH. Refund Ben after 60 days.';
-    let w = await game(T, 4000n * P8);
-    await w.do('Ben', 'fund', [], X);
-    await w.do('Ben', 'approve');
-    assert.equal(w.B.S.owedEth.Ana, X / 2n);
-    assert.equal(w.B.S.owedEth.Ben, X / 2n);
-    w = await game(T, 1500n * P8);
-    await w.do('Ben', 'fund', [], X);
-    w.wait(10800);
-    assert.equal((await w.do('Ben', 'approve')).why, 'old price');
-    await w.price(1500n * P8);
-    await w.do('Ben', 'approve');
-    assert.equal(w.B.S.owedEth.Ana, X);
-    assert.equal(w.B.S.unpaid, 500n * D);
+    const covered = await open(TEXT, 4000n * USD_PER_ETH);
+    await covered.act('Ben', 'fund', [], ETHER);
+    await covered.act('Ben', 'approve');
+    assert.equal(covered.state.owedEth.Ana, ETHER / 2n);
+    assert.equal(covered.state.owedEth.Ben, ETHER / 2n);
+
+    const short = await open(TEXT, 1500n * USD_PER_ETH);
+    await short.act('Ben', 'fund', [], ETHER);
+    short.wait(10800);
+    assert.equal(await short.act('Ben', 'approve'), 'old price');
+    await short.setPrice(1500n * USD_PER_ETH);
+    await short.act('Ben', 'approve');
+    assert.equal(short.state.owedEth.Ana, ETHER);
+    assert.equal(short.state.unpaid, 500n * DOLLAR);
   });
+
   test('cover: exactly at the limit doesn’t pay, one hundredth over does, and only our workflow counts', async () => {
-    const T =
-        'Zed covers Ana for $5,000. Ana pays $200 for it. Pay out if the flight delay is above 120 minutes. Cover ends after 7 days.',
-      w = await game(T);
-    await w.do('Zed', 'fund');
-    await w.do('Ana', 'buy');
-    await w.do('Chainlink', 'onReport', [0, 12000]);
-    assert.equal(w.B.S.settled, false);
-    const o = w.B.F.onReport;
-    w.B.F.onReport = () => ({ ok: false, why: 'not our workflow' });
-    await w.go({ who: 'Chainlink', fn: 'onReport', args: [0, 99999], meta: '0x' + '11'.repeat(42) + at(5).slice(2) });
-    await w.go({ who: 'Chainlink', fn: 'onReport', args: [0, 99999], meta: '0x' + '11'.repeat(61) });
-    w.B.F.onReport = o;
-    w.wait(7 * day - 1);
-    assert.equal((await w.do('Zed', 'finish')).why, 'still covered');
-    await w.do('Chainlink', 'onReport', [0, 12001]);
-    assert.equal(w.B.S.owed.Ana, 5000n * D);
-    assert.equal(await w.c.view(w.K, 'supportsInterface', ['0x01ffc9a7']), true);
-    assert.equal(await w.c.view(w.K, 'supportsInterface', [w.K.iface.getFunction('onReport').selector]), true);
-    assert.equal(await w.c.view(w.K, 'supportsInterface', ['0xffffffff']), false);
+    const world = await open(
+      'Zed covers Ana for $5,000. Ana pays $200 for it. Pay out if the flight delay is above 120 minutes. Cover ends after 7 days.',
+    );
+    const { state, chain, contract } = world;
+    await world.act('Zed', 'fund');
+    await world.act('Ana', 'buy');
+    await world.act('Chainlink', 'onReport', [0, 12000]);
+    assert.equal(state.settled, false);
+
+    const report = { who: 'Chainlink', fn: 'onReport', args: [0, 99999] };
+    const expected = { ok: false, why: 'not our workflow' };
+    const someoneElse = '0x' + '11'.repeat(42) + at(5).slice(2);
+    const tooShort = '0x' + '11'.repeat(61);
+    for (const metadata of [someoneElse, tooShort]) await world.play(report, { metadata, expected });
+
+    world.wait(7 * DAY - 1);
+    assert.equal(await world.act('Zed', 'finish'), 'still covered');
+    await world.act('Chainlink', 'onReport', [0, 12001]);
+    assert.equal(state.owed.Ana, 5000n * DOLLAR);
+
+    const ERC165 = '0x01ffc9a7';
+    const receiver = contract.iface.getFunction('onReport').selector;
+    for (const [id, isSupported] of [
+      [ERC165, true],
+      [receiver, true],
+      ['0xffffffff', false],
+    ])
+      assert.equal(await chain.view(contract, 'supportsInterface', [id]), isSupported);
   });
+
   test('delivery: spoilage stops at its limit, even with an absurd count', async () => {
-    for (const [n, cut] of [
+    for (const [badHours, cut] of [
       [0, 0n],
       [3, 1500n],
       [9, 4500n],
@@ -297,105 +344,116 @@ if (!only.length) {
       [11, 5000n],
       [2 ** 50, 5000n],
     ]) {
-      const w = await game(
+      const world = await open(
         'The shop pays Ana $10,000 when Chainlink reports the delivery. Each hour above 8 degrees takes off 5%, up to 50%. Refund the shop after 30 days.',
       );
-      await w.do('the shop', 'fund');
-      await w.do('Chainlink', 'onReport', [2, n]);
-      if (n) assert.equal((await w.do('Chainlink', 'onReport', [2, n - 1])).why, "the count can't go down");
-      await w.do('Chainlink', 'onReport', [1, 0]);
-      assert.equal(w.B.S.owed['the shop'] || 0n, cut * D);
+      await world.act('the shop', 'fund');
+      await world.act('Chainlink', 'onReport', [2, badHours]);
+      if (badHours)
+        assert.equal(await world.act('Chainlink', 'onReport', [2, badHours - 1]), "the count can't go down");
+      await world.act('Chainlink', 'onReport', [1, 0]);
+      assert.equal(world.state.owed['the shop'] || 0n, cut * DOLLAR);
     }
   });
+
   test('delivery: a limit that isn’t a whole number of hours, and the last second', async () => {
-    const T =
+    const TEXT =
       'The shop pays Ana $10,000 when Chainlink reports the delivery. Each hour below -5 degrees takes off 3%, up to 50%. Refund the shop after 30 days.';
-    let w = await game(T);
-    await w.do('the shop', 'fund');
-    await w.do('Chainlink', 'onReport', [2, 17]);
-    await w.do('Chainlink', 'onReport', [1, 0]);
-    assert.equal(w.B.S.owed.Ana, 5000n * D);
-    w = await game(T);
-    await w.do('the shop', 'fund');
-    w.wait(30 * day - 1);
-    assert.equal((await w.do('the shop', 'refund')).why, 'too early');
-    w.wait(1);
-    assert.equal((await w.do('Chainlink', 'onReport', [1, 0])).why, 'too late');
-    await w.do('the shop', 'refund');
+    const spoiled = await open(TEXT);
+    await spoiled.act('the shop', 'fund');
+    await spoiled.act('Chainlink', 'onReport', [2, 17]);
+    await spoiled.act('Chainlink', 'onReport', [1, 0]);
+    assert.equal(spoiled.state.owed.Ana, 5000n * DOLLAR);
+
+    const late = await open(TEXT);
+    await late.act('the shop', 'fund');
+    late.wait(30 * DAY - 1);
+    assert.equal(await late.act('the shop', 'refund'), 'too early');
+    late.wait(1);
+    assert.equal(await late.act('Chainlink', 'onReport', [1, 0]), 'too late');
+    assert.equal(await late.act('the shop', 'refund'), 'ok');
   });
+
   test('pool: exactly the least they asked for is enough, one more isn’t', async () => {
-    const w = await game('Ana opens a pool with 10 ETH and $30,000. Each trade pays 0.3%.');
-    await w.do('Ana', 'open', [], 10n * X);
-    const least = (1000n * D * 9970n * 10n * X) / (30000n * D * 10000n + 1000n * D * 9970n);
-    assert.equal((await w.do('Ben', 'buyEth', [1000n * D, least + 1n])).why, 'price moved');
-    assert.ok((await w.do('Ben', 'buyEth', [1000n * D, least])).ok);
-    const B = w.B.S;
-    assert.ok(B.c * B.d > 10n * X * 30000n * D);
-    assert.ok((await w.do('Cara', 'sellEth', [0n], X)).ok);
+    const world = await open('Ana opens a pool with 10 ETH and $30,000. Each trade pays 0.3%.');
+    const startDollars = 30000n * DOLLAR;
+    const paid = 1000n * DOLLAR;
+    await world.act('Ana', 'open', [], 10n * ETHER);
+    const least = (paid * 9970n * 10n * ETHER) / (startDollars * 10000n + paid * 9970n);
+    assert.equal(await world.act('Ben', 'buyEth', [paid, least + 1n]), 'price moved');
+    assert.equal(await world.act('Ben', 'buyEth', [paid, least]), 'ok');
+    const { etherInPool, dollarsInPool } = world.state;
+    assert.ok(etherInPool * dollarsInPool > 10n * ETHER * startDollars);
+    assert.equal(await world.act('Cara', 'sellEth', [0n], ETHER), 'ok');
   });
+
   test('wallet: a lost key, a false alarm, and a new day', async () => {
-    const T =
-        'Ana’s wallet can spend $500 a day. Bigger payments need 2 of Ben, Cara and Dev. They can replace a lost key after 3 days.',
-      N = { who: 'New' },
-      w = await game(T);
-    await w.do('Ana', 'putIn', [10000n * D]);
-    await w.do('Ana', 'spend', [{ who: 'the shop' }, 500n * D]);
-    assert.equal((await w.do('Ana', 'spend', [{ who: 'the shop' }, 1n])).why, 'over the daily limit');
-    w.wait(day - 1);
-    assert.equal((await w.do('Ana', 'spend', [{ who: 'the shop' }, 1n])).why, 'over the daily limit');
-    w.wait(1);
-    assert.ok((await w.do('Ana', 'spend', [{ who: 'the shop' }, 500n * D])).ok);
-    await w.do('Ben', 'replace', [N]);
-    assert.equal((await w.do('Ana', 'finishReplace')).why, 'nothing waiting');
-    await w.do('Cara', 'replace', [N]);
-    assert.equal((await w.do('Dev', 'replace', [N])).why, 'already waiting');
-    await w.do('Ana', 'stopReplace');
-    await w.do('Ben', 'replace', [N]);
-    await w.do('Cara', 'replace', [N]);
-    await w.do('Ana', 'ask', [{ who: 'the shop' }, 9n * D]);
-    w.wait(3 * day - 1);
-    assert.equal((await w.do('New', 'finishReplace')).why, 'too early');
-    w.wait(1);
-    await w.do('New', 'finishReplace');
-    assert.equal((await w.do('Ana', 'spend', [{ who: 'the shop' }, 1n])).why, 'only the owner');
-    assert.equal((await w.do('Ben', 'agree', [1])).why, 'not the latest request');
-    assert.ok((await w.do('New', 'spend', [{ who: 'the shop' }, 1n])).ok);
+    const world = await open(
+      'Ana’s wallet can spend $500 a day. Bigger payments need 2 of Ben, Cara and Dev. They can replace a lost key after 3 days.',
+    );
+    const newOwner = { who: 'New' };
+    const spend = (who, amount) => world.act(who, 'spend', [{ who: 'the shop' }, amount]);
+    await world.act('Ana', 'putIn', [10000n * DOLLAR]);
+    assert.equal(await spend('Ana', 500n * DOLLAR), 'ok');
+    assert.equal(await spend('Ana', 1n), 'over the daily limit');
+    world.wait(DAY - 1);
+    assert.equal(await spend('Ana', 1n), 'over the daily limit');
+    world.wait(1);
+    assert.equal(await spend('Ana', 500n * DOLLAR), 'ok');
+
+    await world.act('Ben', 'replace', [newOwner]);
+    assert.equal(await world.act('Ana', 'finishReplace'), 'nothing waiting');
+    await world.act('Cara', 'replace', [newOwner]);
+    assert.equal(await world.act('Dev', 'replace', [newOwner]), 'already waiting');
+    await world.act('Ana', 'stopReplace');
+
+    await world.act('Ben', 'replace', [newOwner]);
+    await world.act('Cara', 'replace', [newOwner]);
+    await world.act('Ana', 'ask', [{ who: 'the shop' }, 9n * DOLLAR]);
+    world.wait(3 * DAY - 1);
+    assert.equal(await world.act('New', 'finishReplace'), 'too early');
+    world.wait(1);
+    await world.act('New', 'finishReplace');
+    assert.equal(await spend('Ana', 1n), 'only the owner');
+    assert.equal(await world.act('Ben', 'agree', [1]), 'not the latest request');
+    assert.equal(await spend('New', 1n), 'ok');
   });
+
   test('club: exactly half isn’t more than half, and a spent fund takes no new money', async () => {
-    const w = await game(
-        'Ana and Ben pool their money. A payment passes when more than 50% of the money says yes within 7 days. Anyone can leave with their share.',
-      ),
-      V = { who: 'the venue' };
-    for (const n of ['Ana', 'Ben']) await w.do(n, 'putIn', [100n * D]);
-    await w.do('Ana', 'suggest', [V, 200n * D]);
-    await w.do('Ana', 'voteYes');
-    assert.ok(w.B.S.vote);
-    w.wait(7 * day - 1);
-    assert.equal((await w.do('Cara', 'closeVote')).why, 'still voting');
-    await w.do('Ben', 'voteYes');
-    assert.equal(w.B.S.owed['the venue'], 200n * D);
-    assert.equal((await w.do('Ana', 'putIn', [1n])).why, 'the fund is spent');
+    const world = await open(
+      'Ana and Ben pool their money. A payment passes when more than 50% of the money says yes within 7 days. Anyone can leave with their share.',
+    );
+    for (const name of ['Ana', 'Ben']) await world.act(name, 'putIn', [100n * DOLLAR]);
+    await world.act('Ana', 'suggest', [{ who: 'the venue' }, 200n * DOLLAR]);
+    await world.act('Ana', 'voteYes');
+    assert.ok(world.state.vote);
+    world.wait(7 * DAY - 1);
+    assert.equal(await world.act('Cara', 'closeVote'), 'still voting');
+    await world.act('Ben', 'voteYes');
+    assert.equal(world.state.owed['the venue'], 200n * DOLLAR);
+    assert.equal(await world.act('Ana', 'putIn', [1n]), 'the fund is spent');
   });
+
   test('coin: an allowance runs out, and unclaimed coins go back on time', async () => {
-    const w = await game(
+    const world = await open(
       'Make 1,000 coins called Cow Coin with the symbol COW. Ben and Cara can each claim 100 within 2 days. Ana gets the rest.',
     );
-    await w.do('Ana', 'approve', [{ who: 'Zed' }, 5n * X]);
-    await w.do('Zed', 'transferFrom', [{ who: 'Ana' }, { who: 'Zed' }, 5n * X]);
-    assert.equal(
-      (await w.do('Zed', 'transferFrom', [{ who: 'Ana' }, { who: 'Zed' }, 1n])).why,
-      'not allowed that much',
-    );
-    await w.do('Ben', 'claim');
-    w.wait(2 * day - 1);
-    assert.equal((await w.do('Ana', 'sweep')).why, 'too early');
-    w.wait(1);
-    assert.equal((await w.do('Cara', 'claim')).why, 'too late');
-    await w.do('Ana', 'sweep');
-    assert.equal(await w.c.view(w.K, 'balanceOf', [w.addr('Ana')]), 895n * X);
+    const [ana, zed] = [{ who: 'Ana' }, { who: 'Zed' }];
+    await world.act('Ana', 'approve', [zed, 5n * ETHER]);
+    assert.equal(await world.act('Zed', 'transferFrom', [ana, zed, 5n * ETHER]), 'ok');
+    assert.equal(await world.act('Zed', 'transferFrom', [ana, zed, 1n]), 'not allowed that much');
+    await world.act('Ben', 'claim');
+    world.wait(2 * DAY - 1);
+    assert.equal(await world.act('Ana', 'sweep'), 'too early');
+    world.wait(1);
+    assert.equal(await world.act('Cara', 'claim'), 'too late');
+    await world.act('Ana', 'sweep');
+    const { chain, contract, addressOf } = world;
+    assert.equal(await chain.view(contract, 'balanceOf', [addressOf('Ana')]), 895n * ETHER);
   });
+
   test('deals that don’t add up are refused', () => {
-    for (const t of [
+    for (const text of [
       'Zed covers Zed for $5. Zed pays $1 for it. Pay out if the rain is above 1 inches. Cover ends after 7 days.',
       'Ben borrows $1,000 from Ana and leaves 1 ETH. Ben pays back $900 within 30 days. Ana can take the ETH if it’s worth less than $1,300.',
       'Ben borrows $1,000 from Ana and leaves 1 ETH. Ben pays back $1,100 within 30 days. Ana can take the ETH if it’s worth less than $1,000.',
@@ -405,6 +463,6 @@ if (!only.length) {
       'Make 100 coins called Moo with the symbol MOO. Ben and Cara can each claim 51 within 2 days. Ana gets the rest.',
       'Ana opens a pool with 1 ETH and $5. Each trade pays 1%. Never close it.',
     ])
-      assert.equal(parse(t).ok, false, t);
+      assert.equal(parse(text).ok, false, text);
   });
 }

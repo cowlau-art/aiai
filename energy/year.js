@@ -1,36 +1,54 @@
 // A year of power for one data center, hour by hour, on real prices and real solar and wind output.
-export const HOURS = 8760,
-  START = 1761980400 / 3600; // November 1, 2025, midnight in California
-const SPRING = 3051,
-  MONTHS = ['Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'],
-  LEN = [30, 31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31];
+export const HOURS = 8760;
+export const START = Date.UTC(2025, 10, 1, 7) / 3600e3; // November 1, 2025, midnight in California, in hours since 1970
+export const MONTHS = ['Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'];
+export const MONTH_LENGTHS = [30, 31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31];
+
+// The hours when the clocks change: back on November 2 and forward on March 8.
+const CLOCKS_BACK = 26;
+const CLOCKS_FORWARD = 3051;
+
+// California clock time for hour i of the year.
 export function local(i) {
-  // California clock time. The clocks go back on November 2 and forward on March 8.
-  const x = i >= 26 && i < SPRING ? i - 1 : i,
-    day = Math.floor(x / 24);
-  let m = 0,
-    d = day;
-  while (d >= LEN[m]) d -= LEN[m++];
-  return { day, hour: x % 24, month: m, label: `${MONTHS[m]} ${d + 1}` };
+  const isStandardTime = i >= CLOCKS_BACK && i < CLOCKS_FORWARD;
+  const clockHour = isStandardTime ? i - 1 : i;
+  const day = Math.floor(clockHour / 24);
+  let month = 0;
+  let dayOfMonth = day;
+  while (dayOfMonth >= MONTH_LENGTHS[month]) dayOfMonth -= MONTH_LENGTHS[month++];
+  return { day, hour: clockHour % 24, month, label: `${MONTHS[month]} ${dayOfMonth + 1}` };
 }
-export const say = h => (h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} am` : `${h - 12} pm`);
-export { MONTHS };
+export function say(hour) {
+  if (hour === 0) return 'midnight';
+  if (hour === 12) return 'noon';
+  return hour < 12 ? `${hour} am` : `${hour - 12} pm`;
+}
 
+// Unpacks caiso.json. Prices are in dollars. Each output profile is scaled so it adds up to 1 over the year.
 export function load(raw) {
-  const ints = s => s.split(',').map(Number),
-    out = { price: { SP15: ints(raw.priceSP15).map(x => x / 100), NP15: ints(raw.priceNP15).map(x => x / 100) } };
-  // Output scaled so each profile adds up to 1 over the year. Solar farms draw a little power at night, which counts as zero.
-  for (const k of ['solarSP15', 'windSP15', 'windNP15']) {
-    const v = ints(raw[k]).map(x => Math.max(0, x)),
-      sum = v.reduce((a, b) => a + b, 0);
-    out[k] = v.map(x => x / sum);
-  }
-  return out;
+  const numbers = text => text.split(',').map(Number);
+  const dollars = text => numbers(text).map(cents => cents / 100);
+  const profile = text => {
+    const output = numbers(text).map(mw => Math.max(0, mw)); // solar farms draw a little power at night, which counts as zero
+    const total = output.reduce((sum, mw) => sum + mw, 0);
+    return output.map(mw => mw / total);
+  };
+  return {
+    price: { SP15: dollars(raw.priceSP15), NP15: dollars(raw.priceNP15) },
+    solarSP15: profile(raw.solarSP15),
+    windSP15: profile(raw.windSP15),
+    windNP15: profile(raw.windNP15),
+  };
 }
 
-// solar and wind: MWh bought over the year, as a share of what the data center uses. battery: MW, with four hours of storage.
-export function year(data, o) {
-  const {
+const BATTERY_HOURS = 4; // how long a full battery lasts
+const BATTERY_EFFICIENCY = 0.85; // the share of what goes in that comes back out
+
+// Runs the year. `mw` is what the data center uses. `solar` and `wind` are the MWh bought over the year, as a share of what
+// it uses. `battery` is in MW. When power costs more than `trigger`, the data center uses `flexMw` less.
+export function year(
+  data,
+  {
     mw = 100,
     solar = 0,
     wind = 0,
@@ -40,83 +58,86 @@ export function year(data, o) {
     windPrice = 0,
     flexMw = 0,
     trigger = Infinity,
-  } = o;
-  const P = data.price.SP15,
-    Pw = data.price[zone],
-    sun = data.solarSP15,
-    air = data['wind' + zone],
-    need = mw * HOURS,
-    cap = battery * 4;
-  const clean = new Float64Array(HOURS),
-    gen = new Float64Array(HOURS),
-    M = MONTHS.map(() => ({ open: 0, net: 0 }));
-  let stored = 0,
-    used = 0,
-    got = 0,
-    open = 0,
-    solarSwap = 0,
-    windSwap = 0,
-    shift = 0,
-    saved = 0,
-    flexHours = 0,
-    made = 0;
+  },
+) {
+  const prices = data.price.SP15; // where the data center and the solar farm are
+  const windPrices = data.price[zone];
+  const windProfile = data['wind' + zone];
+  const yearlyUse = mw * HOURS;
+  const capacity = battery * BATTERY_HOURS;
+
+  const clean = new Float64Array(HOURS); // the share of each hour's use that was covered
+  const months = MONTHS.map(() => ({ open: 0, net: 0 }));
+  let stored = 0;
+  let used = 0;
+  let covered = 0;
+  let made = 0;
+  let open = 0; // the bill at the market price
+  let solarSwap = 0; // what the contracts pay the data center, or cost it if negative
+  let windSwap = 0;
+  let shift = 0; // what the battery earned
+  let saved = 0;
+  let flexHours = 0;
+
   for (let i = 0; i < HOURS; i++) {
-    const drop = P[i] >= trigger ? flexMw : 0,
-      L = mw - drop,
-      s = sun[i] * solar * need,
-      w = air[i] * wind * need,
-      g = s + w,
-      m = M[local(i).month];
-    let x = g;
-    if (g > L) {
-      const c = Math.min(g - L, battery, (cap - stored) / 0.85);
-      stored += c * 0.85;
-      x -= c;
-      shift -= c * P[i];
-      m.net += c * P[i];
+    const price = prices[i];
+    const month = months[local(i).month];
+    const drop = price >= trigger ? flexMw : 0;
+    const load = mw - drop;
+    const solarMwh = data.solarSP15[i] * solar * yearlyUse;
+    const windMwh = windProfile[i] * wind * yearlyUse;
+    const output = solarMwh + windMwh;
+
+    let available = output;
+    if (output > load) {
+      const charge = Math.min(output - load, battery, (capacity - stored) / BATTERY_EFFICIENCY);
+      stored += charge * BATTERY_EFFICIENCY;
+      available -= charge;
+      shift -= charge * price;
+      month.net += charge * price;
     } else {
-      const d = Math.min(L - g, battery, stored);
-      stored -= d;
-      x += d;
-      shift += d * P[i];
-      m.net -= d * P[i];
+      const discharge = Math.min(load - output, battery, stored);
+      stored -= discharge;
+      available += discharge;
+      shift += discharge * price;
+      month.net -= discharge * price;
     }
-    const a = s * (P[i] - solarPrice),
-      b = w * (Pw[i] - windPrice);
-    gen[i] = g;
-    clean[i] = Math.min(x, L) / L;
-    got += Math.min(x, L);
-    used += L;
-    made += g;
-    open += mw * P[i];
-    solarSwap += a;
-    windSwap += b;
-    saved += drop * P[i];
+
+    // The farm pays the difference when the market is above the fixed price, and the other way around.
+    const fromSolar = solarMwh * (price - solarPrice);
+    const fromWind = windMwh * (windPrices[i] - windPrice);
+    clean[i] = Math.min(available, load) / load;
+    covered += Math.min(available, load);
+    used += load;
+    made += output;
+    open += mw * price;
+    solarSwap += fromSolar;
+    windSwap += fromWind;
+    saved += drop * price;
     if (drop) flexHours++;
-    m.open += mw * P[i];
-    m.net += L * P[i] - a - b;
+    month.open += mw * price;
+    month.net += load * price - fromSolar - fromWind;
   }
   const net = open - saved - solarSwap - windSwap - shift;
   return {
     clean,
-    gen,
-    months: M,
+    months,
     used,
-    hourly: got / used,
+    hourly: covered / used,
     yearly: made / used,
     open,
     net,
-    solarSwap,
     windSwap,
-    shift,
     saved,
     flexHours,
     perMwh: net / used,
-    openPerMwh: open / need,
+    openPerMwh: open / yearlyUse,
   };
 }
-export function capture(price, shape) {
-  let a = 0;
-  for (let i = 0; i < HOURS; i++) a += price[i] * shape[i];
-  return a;
+
+// What a profile's output sold for on average, in dollars per MWh.
+export function capture(prices, profile) {
+  let average = 0;
+  for (let i = 0; i < HOURS; i++) average += prices[i] * profile[i];
+  return average;
 }

@@ -4,13 +4,13 @@
   color: #0d2440;
   padding: clamp(36px, 5vw, 68px) 0;
 }
-.tsbar {
+.sheet-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 14px;
 }
-.ts {
+.term-sheet {
   background: #fff;
   color: #0d2440;
   border-radius: 6px;
@@ -19,66 +19,66 @@
   font-size: 16.5px;
   line-height: 1.45;
 }
-.ts .tt {
+.term-sheet h3 {
   font-size: clamp(34px, 4.4vw, 54px);
   padding-bottom: 18px;
   border-bottom: 3px solid #0d2440;
 }
-.ts h4 {
+.term-sheet h4 {
   font:
     700 18px/1.2 'Instrument Sans',
     sans-serif;
   margin: 28px 0 8px;
 }
-.ts dl {
+.term-sheet dl {
   margin: 0;
 }
-.ts dl > div {
+.term-sheet dl > div {
   display: grid;
   grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
   gap: 4px 28px;
   padding: 9px 0;
   border-top: 1px solid #d3dee8;
 }
-.ts dt {
+.term-sheet dt {
   font-weight: 600;
 }
-.ts dd {
+.term-sheet dd {
   margin: 0;
 }
-.ts dt small {
+.term-sheet dt small {
   display: block;
   font-weight: 400;
   font-size: 14px;
   color: #46607f;
 }
-.lev {
+.levers {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 18px;
   margin-top: 28px;
   align-items: start;
 }
-.lev section {
+.levers section {
   border-radius: 12px;
   padding: 18px 20px;
 }
-.lev h4 {
+.levers h4 {
   margin: 0 0 6px;
 }
-.kp {
+.keeps {
   background: #d6f3e6;
 }
-.br {
+.breaks {
   background: #ffe6d3;
 }
-.lev ul,
-.tr {
+.levers ul,
+.trust {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.lev li {
+.levers li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px 14px;
@@ -86,10 +86,10 @@
   padding: 11px 0;
   border-top: 1px solid rgb(13 36 64/0.16);
 }
-.lev li p {
+.levers li p {
   margin-top: 2px;
 }
-.lev li button {
+.levers li button {
   all: unset;
   cursor: pointer;
   font-size: 14px;
@@ -100,19 +100,19 @@
   padding: 4px 0 10px;
   white-space: nowrap;
 }
-.lev li button:hover {
+.levers li button:hover {
   color: #0d2440;
 }
-.lev li button:focus-visible {
+.levers li button:focus-visible {
   outline: 3px solid #1763c6;
   outline-offset: 2px;
   border-radius: 4px;
 }
-.tr li {
+.trust li {
   padding: 7px 0;
   border-top: 1px solid #d3dee8;
 }
-.ts .ft {
+.term-sheet .foot {
   font-size: 14px;
   color: #46607f;
   margin-top: 24px;
@@ -130,74 +130,74 @@
   display: none;
 }
 @media (max-width: 820px) {
-  .lev {
+  .levers {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 560px) {
-  .ts dl > div {
+  .term-sheet dl > div {
     grid-template-columns: minmax(0, 1fr);
   }
-  .lev li {
+  .levers li {
     grid-template-columns: minmax(0, 1fr);
   }
-  .lev li button {
+  .levers li button {
     padding-bottom: 4px;
   }
 }
 @media print {
-  body.pr {
+  body.printing {
     background: #fff;
   }
-  body.pr > *:not(#printout) {
+  body.printing > *:not(#printout) {
     display: none !important;
   }
-  body.pr #printout {
+  body.printing #printout {
     display: block;
   }
-  #printout .ts {
+  #printout .term-sheet {
     box-shadow: none;
     padding: 0;
     font-size: 10.5pt;
     line-height: 1.35;
   }
-  #printout .ts h4 {
+  #printout .term-sheet h4 {
     margin-top: 14pt;
   }
-  #printout .ts dl > div,
+  #printout .term-sheet dl > div,
   #printout li {
     padding: 4pt 0;
   }
-  #printout .ts dt small {
+  #printout .term-sheet dt small {
     display: inline;
     margin-left: 6pt;
     font-size: 9pt;
   }
-  #printout .lev {
+  #printout .levers {
     margin-top: 14pt;
   }
-  #printout .ts .ft {
+  #printout .term-sheet .foot {
     margin-top: 10pt;
     font-size: 9pt;
   }
-  #printout .ts .tt {
+  #printout .term-sheet h3 {
     font-size: 28pt;
   }
   #printout button {
     display: none;
   }
-  #printout .lev li {
+  #printout .levers li {
     grid-template-columns: 1fr;
   }
   #printout li,
   #printout dl > div {
     break-inside: avoid;
   }
-  #printout .lev section {
+  #printout .levers section {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  #printout .lev {
+  #printout .levers {
     grid-template-columns: 1fr 1fr;
   }
   @page {

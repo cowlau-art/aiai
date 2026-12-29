@@ -1,285 +1,55 @@
-// What every kind in src/kinds.js shares: how sentences are read, the Solidity they have in common, and the simulator's books.
-import { DUR, MONEY, parseDuration, parseMoney, sayMoney } from './units.js';
-import { NAME as ANY } from './project.js';
-export const NAME = `(?:${ANY}|[Yy]ou)`;
+// How sentences are read and written: the patterns for names and amounts, and the words that go around them.
+import { DUR, MONEY, parseMoney, sayMoney } from './units.js';
 export { DUR, MONEY };
-export const PCT = '(\\d+(?:\\.\\d{1,2})?)\\s?%',
-  NUM = '(-?\\d[\\d,]*(?:\\.\\d{1,2})?)',
-  INT = '(\\d[\\d,]*)',
-  LIST = `${NAME}(?:, ${NAME})*,? and ${NAME}`,
-  TITLE = '([A-Z0-9][A-Za-z0-9 ’]{0,30})';
-export const who = s => (/^(?:me|I|you|You)$/.test(s) ? 'You' : s.replace(/^(?:my|the|My|The) /, 'the ')),
-  names = s => s.split(/,? and |, /).map(who);
-export const up = s => s[0].toUpperCase() + s.slice(1),
-  low = s => (s === 'You' ? 'you' : s),
-  s_ = (w, v) => (w === 'You' ? v : v + 's'),
-  list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).map(low).join(', ') + ' and ' + low(a.at(-1)));
-export const bps = s => Math.round(Number(s) * 100),
-  pct = b => b / 100 + '%',
-  dur = parseDuration,
-  cents = s => String(Math.round(Number(s.replace(/,/g, '')) * 100)),
-  num = c => (Number(c) / 100).toLocaleString('en-US'),
-  int = s => Number(s.replace(/,/g, '')),
-  whole = n => Number(n).toLocaleString('en-US');
-export const usd = s => {
-  const m = parseMoney(s);
-  if (m.error) throw Error(m.error);
-  if (m.asset !== 'usd') throw Error(`“${s}” has to be in dollars here.`);
-  return m.amount;
+
+// Someone in a deal: "the landlord", "my coach", "me", or one or two capitalized words that aren't the start of a clause.
+export const PARTY =
+  '(?:[Tt]he [a-z]+|[Mm]y [a-z]+|me|I|(?!(?:Pay|Refund|Hold|Each|And|Then|Or|If|When)\\b)[A-Z][\\w’-]*(?: [A-Z][\\w’-]*)?)';
+export const NAME = `(?:${PARTY}|[Yy]ou)`;
+export const LIST = `${NAME}(?:, ${NAME})*,? and ${NAME}`;
+export const PCT = '(\\d+(?:\\.\\d{1,2})?)\\s?%';
+export const NUM = '(-?\\d[\\d,]*(?:\\.\\d{1,2})?)';
+export const INT = '(\\d[\\d,]*)';
+export const TITLE = '([A-Z0-9][A-Za-z0-9 ’]{0,30})';
+
+// ---- from the sentence to the deal
+export const person = text => (/^(?:me|I|you|You)$/.test(text) ? 'You' : text.replace(/^(?:my|the|My|The) /, 'the '));
+export const personList = text => text.split(/,? and |, /).map(person);
+export const sameName = (...names) => new Set(names.map(name => name.toLowerCase())).size < names.length;
+export const parseInteger = text => Number(text.replace(/,/g, ''));
+// Percentages are kept in hundredths of a percent, so 2.5% is 250. Numbers in reports are kept in hundredths too.
+export const parsePercent = text => Math.round(Number(text) * 100);
+export const parseHundredths = text => String(Math.round(Number(text.replace(/,/g, '')) * 100));
+
+function parseAmount(text, asset, name) {
+  const money = parseMoney(text);
+  if (money.error) throw Error(money.error);
+  if (money.asset !== asset) throw Error(`“${text}” has to be in ${name} here.`);
+  return money.amount;
+}
+export const parseDollars = text => parseAmount(text, 'usd', 'dollars');
+export const parseEther = text => parseAmount(text, 'eth', 'ETH');
+
+// ---- from the deal back to words
+export const capitalize = text => text[0].toUpperCase() + text.slice(1);
+export const lowerYou = name => (name === 'You' ? 'you' : name);
+export const verb = (who, word) => (who === 'You' ? word : word + 's');
+export const does = (who, word) => `${capitalize(who)} ${verb(who, word)}`; // "Ben pays", "You pay"
+export const joinNames = names =>
+  names.length < 2 ? names.join('') : names.slice(0, -1).map(lowerYou).join(', ') + ' and ' + lowerYou(names.at(-1));
+export const sayPercent = hundredths => hundredths / 100 + '%';
+export const sayHundredths = hundredths => (Number(hundredths) / 100).toLocaleString('en-US');
+export const sayWhole = number => Number(number).toLocaleString('en-US');
+export const sayDollars = amount => sayMoney(amount, 'usd');
+export const sayEther = amount => sayMoney(amount, 'eth');
+// The two above are exact. These round, for sums the simulator works out.
+export const about = wei => {
+  const ether = Number(wei) / 1e18;
+  return (ether < 1 ? ether.toPrecision(4) : ether.toFixed(4)).replace(/\.?0+$/, '') + ' ETH';
 };
-export const eth = s => {
-  const m = parseMoney(s);
-  if (m.error) throw Error(m.error);
-  if (m.asset !== 'eth') throw Error(`“${s}” has to be in ETH here.`);
-  return m.amount;
-};
-export const $ = a => sayMoney(a, 'usd'),
-  E = a => sayMoney(a, 'eth');
-export const about = a => {
-  const n = Number(a) / 1e18;
-  return (n < 1 ? n.toPrecision(4).replace(/\.?0+$/, '') : n.toFixed(4).replace(/\.?0+$/, '')) + ' ETH';
-};
-export const cents2 = a =>
+export const cents2 = amount =>
   '$' +
-  (Number(a) / 1e6).toLocaleString('en-US', {
-    minimumFractionDigits: Number(a) % 1e6 ? 2 : 0,
+  (Number(amount) / 1e6).toLocaleString('en-US', {
+    minimumFractionDigits: Number(amount) % 1e6 ? 2 : 0,
     maximumFractionDigits: 2,
   });
-
-// Each sentence has to match one clause from start to finish. Nothing is skipped and nothing is guessed.
-export function read(kind, text) {
-  const deal = { kind: kind.id },
-    got = [],
-    spans = [],
-    issues = [],
-    add = (level, t, fixes) => issues.push(fixes ? { level, text: t, fixes } : { level, text: t });
-  for (const m of text.matchAll(/(?:[^.;\n]|\.(?=\S))+/g)) {
-    const lead = m[0].length - m[0].trimStart().length,
-      s = m[0].trim(),
-      start = m.index + lead;
-    if (!s) continue;
-    let hit;
-    for (const [id, c] of Object.entries(kind.says))
-      if ((hit = new RegExp(`^${c.re}$`).exec(s))) {
-        if (got.includes(id)) add('error', 'The deal covers the same thing twice.');
-        try {
-          Object.assign(deal, c.read(hit));
-          got.push(id);
-        } catch (e) {
-          add('error', e.message);
-        }
-        spans.push({ start, end: start + s.length, type: c.type || 'step' });
-        break;
-      }
-    if (!hit) {
-      spans.push({ start, end: start + s.length, type: 'unknown' });
-      add('error', `I don’t know what to do with “${s}”. Reword it or take it out.`);
-    }
-  }
-  if (!issues.length)
-    for (const [id, c] of Object.entries(kind.says))
-      if (c.ask && !got.includes(id)) {
-        const [q, fixes] = c.ask(deal);
-        add(
-          'question',
-          q,
-          fixes.map(f => ({ label: f, append: '. ' + f })),
-        );
-      }
-  if (!issues.length) for (const t of kind.check?.(deal) || []) add('error', t);
-  if (!issues.length) for (const t of kind.notes?.(deal) || []) add('assumed', t);
-  return { deal, spans, issues, ok: !issues.some(i => i.level !== 'assumed') };
-}
-export const same = (...a) => new Set(a.map(x => x.toLowerCase())).size < a.length;
-
-/* ---- Solidity they share */
-export function contract(
-  name,
-  d,
-  { clean, comment, consts = [], people, lists = [], vars = '', ctor = '', body, uses, inherits = '' },
-) {
-  const u = Object.fromEntries((uses || '').split(' ').map(x => [x, true])),
-    args = [
-      ...people.map(([p]) => `address ${p}_`),
-      ...lists.map(([l, a]) => `address[${a.length}] memory ${l}_`),
-      ...(u.usd ? ['address token_'] : []),
-      ...(u.price ? ['address feed_'] : []),
-      ...(u.report ? ['address forwarder_', 'address workflowOwner_'] : []),
-    ];
-  return `// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
-
-${comment}
-//
-// Generated by aiAI. Not audited. Try it on a test network and have it reviewed before it holds real money.
-${
-  u.price
-    ? `
-// Chainlink's public price feeds all answer this one question.
-interface IPriceFeed {
-    function latestRoundData() external view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound);
-}
-`
-    : ''
-}${
-    u.report
-      ? `
-// How Chainlink hands a fact to a contract: its forwarder checks the network's signatures, then calls onReport.
-interface IReceiver {
-    function onReport(bytes calldata metadata, bytes calldata report) external;
-}
-`
-      : ''
-  }
-contract ${name}${u.report ? ' is IReceiver' : ''} {
-${consts.map(([n, v, c, t = 'uint256']) => `    ${t} public constant ${n} = ${v};${c ? ` // ${clean(c)}` : ''}`).join('\n')}
-${people.map(([p, n, open]) => `    address public ${open ? '' : 'immutable '}${p}; // ${clean(n)}`).join('\n')}
-${lists.map(([l, a]) => `    address[${a.length}] public ${l}; // ${a.map(clean).join(', ')}\n`).join('')}${u.usd ? '    address public immutable token; // a 6-decimal dollar token such as USDC\n' : ''}${u.price ? '    IPriceFeed public immutable feed; // Chainlink ETH / USD, 8 decimals. On Sepolia: 0x694AA1769357215DE4FAC081bf1f309aDC325306\n    uint256 public constant PRICE_AGE = 10800; // 3 hours, in seconds. An older price is refused\n' : ''}${u.report ? "    address public immutable forwarder; // Chainlink's contract, different on each blockchain\n    address public immutable workflowOwner; // anyone can send through the forwarder, so check whose workflow it is\n" : ''}
-${vars.replace(/^\n+|\n+$/g, '')}
-${u.owed ? '    mapping(address => uint256) public owed; // dollars ready to be taken out\n' : ''}${u.owedEth ? '    mapping(address => uint256) public owedEth; // ETH ready to be taken out\n' : ''}
-    constructor(${args.join(', ')}) {
-        require(${people.map(([p]) => `${p}_ != address(0)`).join(' && ') || 'true'}, "bad address");
-${people.map(([p]) => `        ${p} = ${p}_;\n`).join('')}${lists
-    .map(
-      ([l, a]) => `        for (uint256 i = 0; i < ${a.length}; i++) {
-            require(${l}_[i] != address(0), "bad address");
-            for (uint256 k = 0; k < i; k++) require(${l}_[k] != ${l}_[i], "same person twice");
-        }
-        ${l} = ${l}_;
-`,
-    )
-    .join(
-      '',
-    )}${u.usd ? '        require(token_.code.length > 0, "token is not a contract");\n        token = token_;\n' : ''}${u.price ? '        feed = IPriceFeed(feed_);\n' : ''}${u.report ? '        require(forwarder_ != address(0) && workflowOwner_ != address(0), "bad address");\n        forwarder = forwarder_;\n        workflowOwner = workflowOwner_;\n' : ''}${ctor}    }
-${body.replace(/\n+$/, '')}
-${
-  u.report
-    ? `
-    // The metadata is the workflow's id (32 bytes), its name (10), then its owner (20).
-    function _fromChainlink(bytes calldata metadata) private view {
-        require(msg.sender == forwarder, "only Chainlink");
-        require(metadata.length >= 62 && address(bytes20(metadata[42:62])) == workflowOwner, "not our workflow");
-    }
-
-    // Chainlink's forwarder asks this before it delivers.
-    function supportsInterface(bytes4 id) external pure returns (bool) {
-        return id == type(IReceiver).interfaceId || id == 0x01ffc9a7;
-    }
-`
-    : ''
-}${
-    u.price
-      ? `
-    // The latest price from Chainlink. A missing or old price stops the deal instead of guessing.
-    function _price() private view returns (uint256) {
-        (, int256 answer, , uint256 updatedAt, ) = feed.latestRoundData();
-        require(answer > 0, "no price");
-        require(block.timestamp < updatedAt + PRICE_AGE, "old price");
-        return uint256(answer);
-    }
-`
-      : ''
-  }${
-    u.owed || u.owedEth
-      ? `
-    // Each person takes their own money out. If one person's wallet refuses it, nobody else gets stuck.
-    function withdraw() external {
-${u.owed ? '        uint256 dollars = owed[msg.sender];\n' : ''}${u.owedEth ? '        uint256 coins = owedEth[msg.sender];\n' : ''}        require(${[u.owed && 'dollars', u.owedEth && 'coins'].filter(Boolean).join(' + ')} > 0, "nothing due");
-${u.owed ? '        owed[msg.sender] = 0;\n' : ''}${u.owedEth ? '        owedEth[msg.sender] = 0;\n' : ''}${u.owed ? `        ${u.owedEth ? 'if (dollars > 0) ' : ''}_send(msg.sender, dollars);\n` : ''}${u.owedEth ? `        ${u.owed ? 'if (coins > 0) ' : ''}_sendEth(msg.sender, coins);\n` : ''}    }
-`
-      : ''
-  }${
-    u.usd
-      ? `
-    function _take(uint256 amount) private {
-        _call(abi.encodeWithSignature("transferFrom(address,address,uint256)", msg.sender, address(this), amount));
-    }
-
-    function _send(address to, uint256 amount) private {
-        _call(abi.encodeWithSignature("transfer(address,uint256)", to, amount));
-    }
-
-    // Works with tokens that return true and with older ones that return nothing.
-    function _call(bytes memory data) private {
-        (bool ok, bytes memory result) = token.call(data);
-        require(ok && (result.length == 0 || abi.decode(result, (bool))), "transfer failed");
-    }
-`
-      : ''
-  }${
-    u.eth || u.owedEth
-      ? `
-    function _sendEth(address to, uint256 amount) private {
-        (bool ok, ) = to.call{value: amount}("");
-        require(ok, "transfer failed");
-    }
-`
-      : ''
-  }}
-`;
-}
-
-/* ---- the simulator's books */
-export const no = why => ({ ok: false, why }),
-  yes = (say, x = {}) => ({ ok: true, say, ...x });
-export function books(d, people) {
-  const S = { now: 0, usd: 0n, eth: 0n, owed: {}, owedEth: {}, net: {}, netEth: {}, price: null, priceAt: 0 },
-    add = (o, k, x) => {
-      o[k] = (o[k] || 0n) + x;
-    };
-  const B = {
-    S,
-    people,
-    F: {},
-    take: (w, x) => {
-      S.usd += x;
-      add(S.net, w, -x);
-    },
-    takeEth: (w, x) => {
-      S.eth += x;
-      add(S.netEth, w, -x);
-    },
-    pay: (w, x) => {
-      S.usd -= x;
-      add(S.net, w, x);
-    },
-    payEth: (w, x) => {
-      S.eth -= x;
-      add(S.netEth, w, x);
-    },
-    owe: (w, x) => {
-      if (x) add(S.owed, w, x);
-    },
-    oweEth: (w, x) => {
-      if (x) add(S.owedEth, w, x);
-    },
-    price: () => (S.price === null || S.price <= 0n ? 'no price' : S.now >= S.priceAt + 10800 ? 'old price' : null),
-    wait: s => {
-      S.now += s;
-    },
-    feed: v => {
-      S.price = v;
-      S.priceAt = S.now;
-    },
-    go: m => {
-      const f = B.F[m.fn];
-      return f(m.who, ...(m.args || []), ...(m.value !== undefined ? [m.value] : []));
-    },
-    views: () => [],
-    lines: () => [],
-  };
-  B.F.withdraw = w => {
-    const x = S.owed[w] || 0n,
-      y = S.owedEth[w] || 0n;
-    if (x + y === 0n) return no('nothing due');
-    S.owed[w] = 0n;
-    S.owedEth[w] = 0n;
-    if (x) B.pay(w, x);
-    if (y) B.payEth(w, y);
-    return yes(`${up(w)} took out ${[x && cents2(x), y && about(y)].filter(Boolean).join(' and ')}.`, {
-      if: { 'dollars > 0': x > 0n, 'coins > 0': y > 0n },
-    });
-  };
-  B.out = who => ({ who, label: 'Take my money out', fn: 'withdraw' });
-  return B;
-}

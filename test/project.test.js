@@ -1,37 +1,40 @@
-// Deals with votes, late penalties, holdbacks and judges. Random ones are written out, read back, compiled and played beside the simulator.
+// Deals with votes, late penalties, holdbacks and judges. Random ones are written out, read back, compiled and played
+// beside the simulator.
 import test from 'node:test';
-import { AbiCoder } from 'ethers';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { build, parse, restate, seconds, simulate, solidity } from '../src/index.js';
-import { at, chain, compileAll } from './chain.js';
-import { randomDeal, randomProject, rng } from './random.js';
+import { AbiCoder } from 'ethers';
+import { DAY, build, parse, restate, seconds, simulate, solidity } from '../src/index.js';
 import { strangers, swapped } from '../src/guard.js';
 import { trace } from '../src/trace.js';
+import { at, compileAll, startChain, testContract } from './chain.js';
+import { randomDeal, randomProject, rng, sortedJson } from './random.js';
 
-const GAMES = Number(process.env.GAMES || 40),
-  SEED = Number(process.env.SEED || 3),
-  RICH = 10n ** 30n;
-const tokens = compileAll({ 't.sol': readFileSync(new URL('./contracts/Tokens.sol', import.meta.url), 'utf8') });
+const GAMES = Number(process.env.GAMES || 40);
+const SEED = Number(process.env.SEED || 3);
+const RICH = 10n ** 30n;
+const DOLLAR = 10n ** 6n;
+const DEPLOYER = at(99);
+const FORWARDER = at(900);
+const WORKFLOW_OWNER = at(901);
+const METADATA = '0x' + '11'.repeat(42) + WORKFLOW_OWNER.slice(2);
+const { Token } = compileAll({ 'Tokens.sol': testContract('Tokens.sol') });
 const BIG =
   'Ben pays Ana $20,000 when the foundation passes inspection, then $30,000 when the roof is on. Refund Ben after 180 days. 2 of Cara, Dev and Elena approve. Each payment loses 5% for every week after 60 days, up to 20%. Hold back 10% of each payment for 30 days. Kim settles arguments.';
 
-const sorted = o =>
-  JSON.stringify(o, (k, v) =>
-    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v,
-  );
 test('2,000 random projects survive being written out and read back', () => {
-  const r = rng(SEED);
+  const dice = rng(SEED);
   for (let i = 0; i < 2000; i++) {
-    const d = randomProject(r),
-      p = parse(restate(d));
-    assert.ok(p.ok, restate(d) + JSON.stringify(p.issues));
-    assert.equal(sorted(p.deal), sorted(d));
+    const deal = randomProject(dice);
+    const text = restate(deal);
+    const back = parse(text);
+    assert.ok(back.ok, text + JSON.stringify(back.issues));
+    assert.equal(sortedJson(back.deal), sortedJson(deal));
   }
 });
+
 test('clauses that don’t make sense are refused', () => {
   assert.ok(build(BIG).ok);
-  for (const [a, b] of [
+  for (const [original, change] of [
     ['2 of', '4 of'],
     ['2 of', '0 of'],
     ['Elena approve', 'Cara approve'],
@@ -46,286 +49,295 @@ test('clauses that don’t make sense are refused', () => {
     ['Kim settles arguments.', 'Kim settles arguments. Lee settles arguments.'],
     ['Kim settles', 'Zoe approves. Kim settles'],
   ])
-    assert.equal(build(BIG.replace(a, b)).ok, false, b);
-  assert.equal(
-    parse('Pay Ana $500 when it is done. Kim settles arguments.').issues.some(i => i.level === 'question'),
-    true,
-  );
+    assert.equal(build(BIG.replace(original, change)).ok, false, change);
+  const { issues } = parse('Pay Ana $500 when it is done. Kim settles arguments.');
+  assert.ok(issues.some(({ level }) => level === 'question'));
 });
 
-async function world(d) {
-  const eth = d.asset === 'eth',
-    c = await chain(1000),
-    sim = simulate(d),
-    who = {},
-    addr = n => (who[n] ??= n === 'Chainlink' ? at(900) : at(100 + Object.keys(who).length)),
-    S = sim.state;
-  const tok = await c.deploy(at(99), tokens.Token),
-    args = [
-      addr(d.payer),
-      addr(d.payee),
-      ...(d.votes ? [d.votes.who.map(addr)] : d.approver !== d.payer ? [addr(d.approver)] : []),
-      ...(d.judge ? [addr(d.judge)] : []),
-      tok.address,
-      ...(d.weather || d.cost ? [at(900), at(901)] : []),
-    ],
-    k = await c.deploy(at(99), compileAll({ 'p.sol': solidity(d) }).Project, args);
-  await c.call(addr(d.payer), tok, 'mint', [addr(d.payer), RICH]);
-  await c.call(addr(d.payer), tok, 'approve', [k.address, RICH]);
-  const log = [restate(d)];
-  const META = '0x' + '11'.repeat(42) + at(901).slice(2),
-    w = {
-      c,
-      sim,
-      async report(what, v, from = 'Chainlink', meta = META) {
-        return w.act(
-          `report ${from} ${what} ${v}`,
-          meta === META ? sim.onReport(from, what, v) : { ok: false, why: 'not our workflow' },
-          from,
-          'onReport',
-          [meta, AbiCoder.defaultAbiCoder().encode(['uint256', 'int256'], [what, v])],
-        );
-      },
-      S,
-      k,
-      addr,
-      log,
-      go(s) {
-        c.now += s;
-        sim.wait(s);
-      },
-      async act(name, mine, who_, fn, a = []) {
-        const t = await c.call(addr(who_), k, fn, a);
-        log.push(`${name}: ${mine.ok ? 'ok' : mine.why}`);
-        assert.equal(t.ok, mine.ok, log.join('\n') + '\nEVM: ' + (t.why || 'ok'));
-        if (!mine.ok) assert.equal(t.why, mine.why, log.join('\n'));
-        return mine;
-      },
-      async check() {
-        assert.equal(await c.view(k, 'left'), S.left, log.join('\n'));
-        let sum = S.left;
-        for (const n of Object.keys(who)) {
-          const o = S.owed[n] || 0n;
-          sum += o;
-          assert.equal(await c.view(k, 'owed', [addr(n)]), o, n + '\n' + log.join('\n'));
-        }
-        assert.equal(sum, S.held);
-        assert.equal(await c.view(tok, 'balanceOf', [k.address]), S.held);
-      },
-    };
-  return w;
+// A deployed project beside its simulator. Every move goes to both, and they have to agree.
+async function startWorld(deal) {
+  const { payer, payee, approver, votes, judge } = deal;
+  const chain = await startChain(1000);
+  const sim = simulate(deal);
+  const { state } = sim;
+  const log = [restate(deal)];
+  const history = () => log.join('\n');
+  const addresses = {};
+  const addressOf = name =>
+    (addresses[name] ??= name === 'Chainlink' ? FORWARDER : at(100 + Object.keys(addresses).length));
+
+  const token = await chain.deploy(DEPLOYER, Token);
+  const args = [addressOf(payer), addressOf(payee)];
+  if (votes) args.push(votes.who.map(addressOf));
+  else if (approver !== payer) args.push(addressOf(approver));
+  if (judge) args.push(addressOf(judge));
+  args.push(token.address);
+  if (sim.onReport) args.push(FORWARDER, WORKFLOW_OWNER);
+  const { Project } = compileAll({ 'project.sol': solidity(deal) });
+  const contract = await chain.deploy(DEPLOYER, Project, args);
+  await chain.call(addressOf(payer), token, 'mint', [addressOf(payer), RICH]);
+  await chain.call(addressOf(payer), token, 'approve', [contract.address, RICH]);
+
+  const compare = (name, expected, actual) => {
+    log.push(`${name}: ${expected.ok ? 'ok' : expected.why}`);
+    assert.equal(actual.ok, expected.ok, `${history()}\nEVM: ${actual.why || 'ok'}`);
+    if (!expected.ok) assert.equal(actual.why, expected.why, history());
+    return expected;
+  };
+  // In the simulator these two don't take a person, because anyone can call them.
+  const FOR_ANYONE = ['releaseHeld', 'unfreeze'];
+  return {
+    sim,
+    state,
+    chain,
+    contract,
+    wait(secs) {
+      chain.now += secs;
+      sim.wait(secs);
+    },
+    async act(who, fn, ...fnArgs) {
+      const expected = FOR_ANYONE.includes(fn) ? sim[fn](...fnArgs) : sim[fn](who, ...fnArgs);
+      const actual = await chain.call(addressOf(who), contract, fn, fnArgs);
+      return compare(`${who} ${fn} ${fnArgs}`, expected, actual);
+    },
+    async report(what, value, { from = 'Chainlink', metadata = METADATA } = {}) {
+      const expected = metadata === METADATA ? sim.onReport(from, what, value) : { ok: false, why: 'not our workflow' };
+      const body = AbiCoder.defaultAbiCoder().encode(['uint256', 'int256'], [what, value]);
+      const actual = await chain.call(addressOf(from), contract, 'onReport', [metadata, body]);
+      return compare(`${from} reports ${what} ${value}`, expected, actual);
+    },
+    // Every dollar is either waiting on the deal or owed to someone.
+    async check() {
+      assert.equal(await chain.view(contract, 'left'), state.left, history());
+      let sum = state.left;
+      for (const [name, address] of Object.entries(addresses)) {
+        const owed = state.owed[name] || 0n;
+        sum += owed;
+        assert.equal(await chain.view(contract, 'owed', [address]), owed, `${name}\n${history()}`);
+      }
+      assert.equal(sum, state.held);
+      assert.equal(await chain.view(token, 'balanceOf', [contract.address]), state.held);
+    },
+  };
 }
+
+// Returns a random move as [who, function, ...arguments], or null to skip this turn.
+function randomMove(deal, { sim, state, wait }, dice, people) {
+  const anyone = dice.pick(people);
+  const step = dice.int(0, deal.milestones.length); // one past the end, now and then
+  const roll = dice.next();
+  if (roll < 0.2) {
+    const secs = dice.pick([1, 3600, DAY, DAY, 3 * DAY, seconds(deal.refundAfter)]);
+    wait(secs * (dice.chance(0.9) ? 1 : 2));
+    return null;
+  }
+  if (roll < 0.55) return [dice.chance(0.85) ? dice.pick(sim.voters) : anyone, 'approve', step];
+  if (roll < 0.65) return [anyone, 'refund'];
+  if (roll < 0.75) return [anyone, 'withdraw'];
+  if (roll < 0.85 && deal.hold) return [anyone, 'releaseHeld', step];
+  if (!deal.judge) return null;
+  const judging = dice.next();
+  if (judging < 0.3) return [anyone, 'freeze'];
+  if (judging < 0.7) {
+    const toPayee = (state.left * BigInt(dice.int(0, 11))) / 10n; // sometimes more than there is
+    return [dice.chance(0.6) ? deal.judge : anyone, 'rule', toPayee];
+  }
+  if (dice.chance(0.3)) wait(30 * DAY);
+  return [anyone, 'unfreeze'];
+}
+
 test(`${GAMES} random projects: the contract and the simulator agree, and no money appears or disappears`, async () => {
-  const r = rng(SEED),
-    seen = {};
-  for (let g = 0; g < GAMES; g++) {
-    const d = { ...randomProject(r), asset: 'usd' },
-      w = await world(d),
-      { sim, S } = w,
-      all = [...new Set([d.payer, d.payee, ...sim.voters, d.judge, 'Nobody'].filter(Boolean))],
-      tag = async (...a) => {
-        const x = await w.act(...a);
-        seen[a[3] + (x.ok ? '' : ': ' + x.why)] = 1;
-      };
-    if (r.f() < 0.9) await tag('fund', sim.fund(d.payer), d.payer, 'fund');
-    await tag('fund', sim.fund(d.payer), d.payer, 'fund');
-    for (let i = 0; i < 45; i++) {
-      const x = r.f(),
-        p = r.pick(all),
-        s = r.int(0, d.milestones.length);
-      if (sim.onReport && r.f() < 0.2) {
-        const v = r.pick([4, 4, 3, 3, 2]),
-          y = await w.report(
-            v,
-            v === 3 ? r.int(-500, 5000) : Math.max(-1, S.extraDays + r.int(-1, 3)),
-            r.f() < 0.95 ? 'Chainlink' : p,
-          );
-        seen['onReport' + (y.ok ? '' : ': ' + y.why)] = 1;
-        await w.check();
-        continue;
+  const dice = rng(SEED);
+  const seen = new Set();
+  const note = (fn, result) => seen.add(fn + (result.ok ? '' : ': ' + result.why));
+  for (let game = 0; game < GAMES; game++) {
+    const deal = { ...randomProject(dice), asset: 'usd' };
+    const world = await startWorld(deal);
+    const { sim, state } = world;
+    const { payer, payee, judge } = deal;
+    const people = [...new Set([payer, payee, ...sim.voters, judge, 'Nobody'].filter(Boolean))];
+    const act = async ([who, fn, ...args]) => note(fn, await world.act(who, fn, ...args));
+    if (dice.chance(0.9)) await act([payer, 'fund']);
+    await act([payer, 'fund']);
+    for (let turn = 0; turn < 45; turn++) {
+      if (sim.onReport && dice.chance(0.2)) {
+        const what = dice.pick([4, 4, 3, 3, 2]);
+        const value = what === 3 ? dice.int(-500, 5000) : Math.max(-1, state.extraDays + dice.int(-1, 3));
+        const from = dice.chance(0.95) ? 'Chainlink' : dice.pick(people);
+        note('onReport', await world.report(what, value, { from }));
+      } else {
+        const move = randomMove(deal, world, dice, people);
+        if (move) await act(move);
       }
-      if (x < 0.2) w.go(r.pick([1, 3600, 86400, 86400, 3 * 86400, seconds(d.refundAfter)]) * (r.f() < 0.9 ? 1 : 2));
-      else if (x < 0.55) {
-        const v = r.f() < 0.85 ? r.pick(sim.voters) : p;
-        await tag(`approve ${v} ${s}`, sim.approve(v, s), v, 'approve', [s]);
-      } else if (x < 0.65) await tag('refund', sim.refund(p), p, 'refund');
-      else if (x < 0.75) await tag(`withdraw ${p}`, sim.withdraw(p), p, 'withdraw');
-      else if (x < 0.85 && d.hold) await tag(`release ${s}`, sim.releaseHeld(s), p, 'releaseHeld', [s]);
-      else if (d.judge) {
-        const y = r.f(),
-          z = (S.left * BigInt(r.int(0, 11))) / 10n;
-        if (y < 0.3) await tag(`freeze ${p}`, sim.freeze(p), p, 'freeze');
-        else if (y < 0.7) {
-          const q = r.f() < 0.6 ? d.judge : p;
-          await tag(`rule ${q} ${z}`, sim.rule(q, z), q, 'rule', [z]);
-        } else {
-          if (r.f() < 0.3) w.go(30 * 86400);
-          await tag('unfreeze', sim.unfreeze(), p, 'unfreeze');
-        }
-      }
-      await w.check();
+      await world.check();
     }
   }
-  console.log('# ' + Object.keys(seen).sort().join(', '));
+  console.log('# ' + [...seen].sort().join(', '));
 });
+
 test('edges: penalties step on the second, votes count once, and the last vote pays', async () => {
-  const w = await world(build(BIG).deal),
-    D = 10n ** 6n,
-    day = 86400,
-    { sim, S } = w;
-  await w.act('fund', sim.fund('Ben'), 'Ben', 'fund');
-  w.go(60 * day);
-  assert.equal(sim.penalty(), 0);
-  assert.equal(await w.c.view(w.k, 'penalty'), 0n);
-  for (const [s, p] of [
+  const world = await startWorld(build(BIG).deal);
+  const { sim, state, chain, contract } = world;
+  await world.act('Ben', 'fund');
+  world.wait(60 * DAY);
+  const checkPenalty = async percent => {
+    assert.equal(sim.penalty(), percent);
+    assert.equal(await chain.view(contract, 'penalty'), BigInt(percent));
+  };
+  await checkPenalty(0);
+  for (const [secs, percent] of [
     [1, 500],
-    [7 * day - 1, 500],
+    [7 * DAY - 1, 500],
     [1, 1000],
-    [14 * day, 2000],
-    [30 * day, 2000],
+    [14 * DAY, 2000],
+    [30 * DAY, 2000],
   ]) {
-    w.go(s);
-    assert.equal(sim.penalty(), p);
-    assert.equal(await w.c.view(w.k, 'penalty'), BigInt(p));
+    world.wait(secs);
+    await checkPenalty(percent);
   }
-  const vote = (n, i) => w.act(`${n} votes`, sim.approve(n, i), n, 'approve', [i]);
-  assert.equal((await vote('Cara', 0)).vote, 1);
-  assert.equal((await vote('Cara', 0)).why, 'already voted');
-  assert.equal((await vote('Ben', 0)).why, 'only approver');
-  await vote('Dev', 0);
-  assert.equal(S.owed.Ben, 4000n * D);
-  assert.equal(S.owed.Ana, 14400n * D);
-  assert.equal(S.heldPart[0], 1600n * D);
-  assert.equal((await vote('Elena', 0)).why, 'already released');
-  w.go(30 * day - 1);
-  assert.equal((await w.act('early', sim.releaseHeld(0), 'Ana', 'releaseHeld', [0])).why, 'too early');
-  w.go(1);
-  await w.act('held', sim.releaseHeld(0), 'Ana', 'releaseHeld', [0]);
-  assert.equal(S.owed.Ana, 16000n * D);
-  await w.act('freeze', sim.freeze('Ana'), 'Ana', 'freeze');
-  assert.equal((await vote('Dev', 1)).why, 'frozen');
-  await w.act('rule', sim.rule('Kim', 10000n * D), 'Kim', 'rule', [10000n * D]);
-  assert.equal(S.owed.Ana, 26000n * D);
-  assert.equal(S.owed.Ben, 24000n * D);
-  assert.equal(S.left, 0n);
-  for (const n of ['Ana', 'Ben']) await w.act('out', sim.withdraw(n), n, 'withdraw');
-  assert.equal(S.held, 0n);
-  await w.check();
+  assert.equal((await world.act('Cara', 'approve', 0)).vote, 1);
+  assert.equal((await world.act('Cara', 'approve', 0)).why, 'already voted');
+  assert.equal((await world.act('Ben', 'approve', 0)).why, 'only approver');
+  await world.act('Dev', 'approve', 0);
+  assert.equal(state.owed.Ben, 4000n * DOLLAR);
+  assert.equal(state.owed.Ana, 14400n * DOLLAR);
+  assert.equal(state.heldPart[0], 1600n * DOLLAR);
+  assert.equal((await world.act('Elena', 'approve', 0)).why, 'already released');
+  world.wait(30 * DAY - 1);
+  assert.equal((await world.act('Ana', 'releaseHeld', 0)).why, 'too early');
+  world.wait(1);
+  await world.act('Ana', 'releaseHeld', 0);
+  assert.equal(state.owed.Ana, 16000n * DOLLAR);
+  await world.act('Ana', 'freeze');
+  assert.equal((await world.act('Dev', 'approve', 1)).why, 'frozen');
+  await world.act('Kim', 'rule', 10000n * DOLLAR);
+  assert.equal(state.owed.Ana, 26000n * DOLLAR);
+  assert.equal(state.owed.Ben, 24000n * DOLLAR);
+  assert.equal(state.left, 0n);
+  for (const name of ['Ana', 'Ben']) await world.act(name, 'withdraw');
+  assert.equal(state.held, 0n);
+  await world.check();
 });
+
 test('ETH versions compile without warnings too', () => {
-  const r = rng(9);
-  for (let i = 0; i < 15; i++) compileAll({ 'p.sol': solidity({ ...randomProject(r), asset: 'eth' }) });
+  const dice = rng(9);
+  for (let i = 0; i < 15; i++) compileAll({ 'project.sol': solidity({ ...randomProject(dice), asset: 'eth' }) });
 });
+
 test('edges: each side can only argue once, and a judge can award everything', async () => {
-  const w = await world(build(BIG).deal),
-    { sim, S } = w;
-  await w.act('fund', sim.fund('Ben'), 'Ben', 'fund');
-  await w.act('freeze', sim.freeze('Ben'), 'Ben', 'freeze');
-  w.go(30 * 86400 - 1);
-  assert.equal((await w.act('thaw', sim.unfreeze(), 'Zed', 'unfreeze')).why, 'too early');
-  w.go(1);
-  await w.act('thaw', sim.unfreeze(), 'Zed', 'unfreeze');
-  assert.equal((await w.act('again', sim.freeze('Ben'), 'Ben', 'freeze')).why, 'one argument each');
-  await w.act('freeze', sim.freeze('Ana'), 'Ana', 'freeze');
-  assert.equal(
-    (await w.act('greedy', sim.rule('Kim', S.left + 1n), 'Kim', 'rule', [S.left + 1n])).why,
-    'more than is left',
-  );
-  const all = S.left;
-  assert.ok((await w.act('all', sim.rule('Kim', all), 'Kim', 'rule', [all])).ok);
-  assert.equal(S.owed.Ana, 50000n * 10n ** 6n);
-  await w.check();
+  const world = await startWorld(build(BIG).deal);
+  const { state } = world;
+  await world.act('Ben', 'fund');
+  await world.act('Ben', 'freeze');
+  world.wait(30 * DAY - 1);
+  assert.equal((await world.act('Zed', 'unfreeze')).why, 'too early');
+  world.wait(1);
+  await world.act('Zed', 'unfreeze');
+  assert.equal((await world.act('Ben', 'freeze')).why, 'one argument each');
+  await world.act('Ana', 'freeze');
+  assert.equal((await world.act('Kim', 'rule', state.left + 1n)).why, 'more than is left');
+  assert.ok((await world.act('Kim', 'rule', state.left)).ok);
+  assert.equal(state.owed.Ana, 50000n * DOLLAR);
+  await world.check();
 });
+
 test('the line-by-line picture points at the line that refused', () => {
-  const r = rng(4),
-    kinds = {};
-  for (let g = 0; g < 400; g++) {
-    const d = g % 2 ? randomProject(r) : randomDeal(r),
-      code = solidity(d),
-      sim = simulate(d);
-    let ok = 0;
+  const dice = rng(4);
+  const seen = new Set();
+  for (let game = 0; game < 400; game++) {
+    const deal = game % 2 ? randomProject(dice) : randomDeal(dice);
+    const { payer, payee, approver, judge } = deal;
+    const code = solidity(deal);
+    const codeLines = code.split('\n');
+    const sim = simulate(deal);
+    const lastStep = (deal.milestones?.length || 1) - 1;
     const moves = {
-      fund: () => sim.fund(r.pick([d.payer, 'Zed'])),
+      fund: () => sim.fund(dice.pick([payer, 'Zed'])),
       approve: () =>
         sim.approve(
-          r.pick([...(sim.voters || [d.approver]), 'Zed']),
-          r.int(0, (d.milestones?.length || 1) - (r.f() < 0.9 ? 1 : 0)),
+          dice.pick([...(sim.voters || [approver]), 'Zed']),
+          dice.int(0, lastStep + (dice.chance(0.9) ? 0 : 1)),
         ),
-      refund: () => sim.refund(d.payer),
-      claim: () => sim.claim(d.payee),
-      cancel: () => sim.cancel(d.payer),
+      refund: () => sim.refund(payer),
+      claim: () => sim.claim(payee),
+      cancel: () => sim.cancel(payer),
       release: () => sim.release(0),
-      withdraw: () => sim.withdraw(r.pick([d.payer, d.payee])),
-      freeze: () => sim.freeze(d.payer),
-      rule: () => sim.rule(d.judge, 0n),
+      withdraw: () => sim.withdraw(dice.pick([payer, payee])),
+      freeze: () => sim.freeze(payer),
+      rule: () => sim.rule(judge, 0n),
       unfreeze: () => sim.unfreeze(),
       releaseHeld: () => sim.releaseHeld(0),
     };
-    for (const [fn, go] of [...Object.entries(moves), ...Object.entries(moves)]) {
+    // Twice through, so there's something to refuse the second time.
+    for (const [fn, play] of [...Object.entries(moves), ...Object.entries(moves)]) {
       if (!sim[fn] || !code.includes(`function ${fn}(`)) continue;
-      if (sim.wait && r.f() < 0.2) sim.wait(r.int(1, 5) * 86400);
-      const x = go(),
-        rows = trace(code, fn, x),
-        bad = rows.filter(y => y.state === 'no');
-      assert.equal(bad.length, x.ok ? 0 : 1, `${fn} ${x.why}\n${restate(d)}`);
-      if (!x.ok) assert.ok(rows.at(-1) === bad[0] || rows.at(-1).state === 'skipped');
-      for (const y of rows) {
-        assert.equal(code.split('\n')[y.line - 1].trim(), y.code);
-        if (y.why) assert.notEqual(y.text, y.why, y.why);
+      if (dice.chance(0.2)) sim.wait(dice.int(1, 5) * DAY);
+      const result = play();
+      const rows = trace(code, fn, result);
+      const refusals = rows.filter(row => row.state === 'no');
+      assert.equal(refusals.length, result.ok ? 0 : 1, `${fn} ${result.why}\n${restate(deal)}`);
+      if (!result.ok) assert.ok(rows.at(-1) === refusals[0] || rows.at(-1).state === 'skipped');
+      for (const row of rows) {
+        assert.equal(codeLines[row.line - 1].trim(), row.code);
+        if (row.why) assert.notEqual(row.text, row.why, row.why);
       }
-      kinds[fn + x.ok] = 1;
+      seen.add(`${fn} ${result.ok ? 'ok' : 'refused'}`);
     }
   }
-  assert.ok(Object.keys(kinds).length > 18, Object.keys(kinds).join());
+  assert.ok(seen.size > 18, [...seen].join());
 });
+
 test('you’re warned if the AI puts you in someone else’s deal', () => {
   assert.equal(swapped('Ben pays me $5 when done.', 'ben is paying ana 5 bucks when done'), true);
   assert.equal(swapped('Ben pays Ana $5 when done.', 'ben is paying ana 5 bucks'), false);
   assert.equal(swapped('The client pays me $5 when done.', 'my client owes 5 when done'), false);
   assert.equal(swapped('I pay Ana $5.', 'im paying ana 5'), false);
 });
+
 test('edges: weather moves the dates, and a price rise is paid from the reserve', async () => {
-  const w = await world(
-      build(
-        BIG +
-          ' Each bad weather day from Chainlink adds a day to the deadlines, up to 10 days. If steel goes up more than 10%, pay the extra, up to 5%.',
-      ).deal,
-    ),
-    D = 10n ** 6n,
-    { sim, S } = w;
-  assert.equal(sim.total, 52500n * D);
-  await w.act('fund', sim.fund('Ben'), 'Ben', 'fund');
-  await w.report(4, 3);
-  assert.equal((await w.report(4, 2)).why, "the count can't go down");
-  w.go(63 * 86400);
+  const CHAINLINK_CLAUSES =
+    'Each bad weather day from Chainlink adds a day to the deadlines, up to 10 days. If steel goes up more than 10%, pay the extra, up to 5%.';
+  const WEATHER = 4;
+  const COST = 3;
+  const world = await startWorld(build(`${BIG} ${CHAINLINK_CLAUSES}`).deal);
+  const { sim, state } = world;
+  const view = fn => world.chain.view(world.contract, fn);
+  assert.equal(sim.total, 52500n * DOLLAR);
+  await world.act('Ben', 'fund');
+  await world.report(WEATHER, 3);
+  assert.equal((await world.report(WEATHER, 2)).why, "the count can't go down");
+  world.wait(63 * DAY);
   assert.equal(sim.penalty(), 0);
-  assert.equal(await w.c.view(w.k, 'penalty'), 0n);
-  w.go(1);
-  assert.equal(await w.c.view(w.k, 'penalty'), 500n);
-  await w.report(4, 99);
-  assert.equal(S.extraDays, 10);
-  assert.equal(await w.c.view(w.k, 'extraDays'), 10n);
-  assert.equal(await w.c.view(w.k, 'penalty'), 0n);
-  await w.report(3, 1000);
-  assert.equal(await w.c.view(w.k, 'extraPart'), 0n);
-  await w.report(3, 1001);
-  assert.equal(await w.c.view(w.k, 'extraPart'), 1n);
-  await w.report(3, 1300);
-  for (const n of ['Cara', 'Dev']) await w.act(n, sim.approve(n, 0), n, 'approve', [0]);
-  assert.equal(S.owed.Ana, (20600n * D * 9n) / 10n);
-  assert.equal(S.owed.Ben, 400n * D);
-  await w.check();
-  assert.equal((await w.report(3, 5, 'Ben')).why, 'only Chainlink');
-  await w.report(3, 5, 'Chainlink', '0x' + '11'.repeat(42) + at(5).slice(2));
-  await w.report(3, 9000);
-  assert.equal(await w.c.view(w.k, 'extraPart'), 500n);
-  w.go(190 * 86400 - 63 * 86400 - 2);
-  assert.equal((await w.act('early', sim.refund('Ben'), 'Ben', 'refund')).why, 'too early');
-  w.go(1);
-  await w.act('refund', sim.refund('Ben'), 'Ben', 'refund');
-  assert.equal(S.owed.Ben, 400n * D + 31500n * D);
-  await w.check();
+  assert.equal(await view('penalty'), 0n);
+  world.wait(1);
+  assert.equal(await view('penalty'), 500n);
+  await world.report(WEATHER, 99);
+  assert.equal(state.extraDays, 10);
+  assert.equal(await view('extraDays'), 10n);
+  assert.equal(await view('penalty'), 0n);
+
+  await world.report(COST, 1000);
+  assert.equal(await view('extraPart'), 0n);
+  await world.report(COST, 1001);
+  assert.equal(await view('extraPart'), 1n);
+  await world.report(COST, 1300);
+  for (const name of ['Cara', 'Dev']) await world.act(name, 'approve', 0);
+  assert.equal(state.owed.Ana, (20600n * DOLLAR * 9n) / 10n);
+  assert.equal(state.owed.Ben, 400n * DOLLAR);
+  await world.check();
+  assert.equal((await world.report(COST, 5, { from: 'Ben' })).why, 'only Chainlink');
+  await world.report(COST, 5, { metadata: '0x' + '11'.repeat(42) + at(5).slice(2) });
+  await world.report(COST, 9000);
+  assert.equal(await view('extraPart'), 500n);
+
+  world.wait((190 - 63) * DAY - 2);
+  assert.equal((await world.act('Ben', 'refund')).why, 'too early');
+  world.wait(1);
+  await world.act('Ben', 'refund');
+  assert.equal(state.owed.Ben, 400n * DOLLAR + 31500n * DOLLAR);
+  await world.check();
 });
+
 test('you’re warned about people you never mentioned', () => {
   for (const [deal, said, want] of [
     ['Ana, Ben and Cara pool their money.', 'me, ben and cara', ['Ana']],
