@@ -753,13 +753,17 @@ const chatbot = setupSwitch({
   compare: $('versus'),
   scores: SCORES,
   lastMessage: () => $('msg').value.trim() || said.at(-1) || PROMPTS[1],
-  check(deal) {
+  // An accepted deal can still be the wrong deal, so say what's off about it, or ask.
+  check(deal, message) {
     const { ok, issues } = build(deal);
-    const problem = issues.find(i => i.level === 'error') || issues.find(i => i.level === 'question');
-    return {
-      ok,
-      text: ok ? 'The checker accepts this.' : `The checker says: ${problem?.text ?? 'this isn’t a deal.'}`,
-    };
+    if (!ok) {
+      const problem = issues.find(i => i.level === 'error') || issues.find(i => i.level === 'question');
+      return { ok, text: `The checker says: ${problem?.text ?? 'this isn’t a deal.'}` };
+    }
+    const odd = [...strangers(deal, message), ...invented(deal, message).map(String)];
+    if (swapped(deal, message)) odd.push('you');
+    if (odd.length) return { ok: false, text: `It’s a valid contract, but you never mentioned ${odd.join(' or ')}.` };
+    return { ok, text: 'It’s a valid contract. Is it the deal you meant?' };
   },
   onChange(version) {
     chatbot.restart((done, all) => showProgress(done, all));

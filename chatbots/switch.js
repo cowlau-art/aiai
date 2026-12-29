@@ -50,7 +50,7 @@ export function setupSwitch({ bar, about, compare, scores, lastMessage, check, o
         const onProgress = (done, all) =>
           (cell.textContent = `Downloading: ${megabytes(done)} of ${megabytes(all)} MB`);
         const answer = await version.create({ onProgress }).say(message);
-        const verdict = answer.deal ? check(answer.deal) : null;
+        const verdict = answer.deal ? check(answer.deal, message) : null;
         cell.innerHTML = `${escape(answer.deal || answer.reply || 'No answer')}${verdict ? `<small class="${verdict.ok ? 'yes' : 'no'}">${escape(verdict.text)}</small>` : ''}`;
       } catch (error) {
         cell.textContent = `It couldn’t answer: ${error.message}`;
