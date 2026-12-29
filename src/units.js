@@ -1,15 +1,17 @@
 // Money and time. Amounts are BigInt base units held as strings; durations keep the unit the person used.
 export const DECIMALS = { usd: 6, eth: 18 };
+export const HOUR = 3600;
+export const DAY = 24 * HOUR;
 const SECONDS = {
   minute: 60,
-  hour: 3600,
-  day: 86400,
-  week: 604800,
-  month: 30 * 86400,
-  quarter: 90 * 86400,
-  year: 365 * 86400,
+  hour: HOUR,
+  day: DAY,
+  week: 7 * DAY,
+  month: 30 * DAY,
+  quarter: 90 * DAY,
+  year: 365 * DAY,
 };
-const WORDS = {
+const NUMBER_WORDS = {
   a: 1,
   an: 1,
   one: 1,
@@ -27,48 +29,48 @@ const WORDS = {
   sixty: 60,
   ninety: 90,
 };
-const NUM = '\\d+|' + Object.keys(WORDS).join('|');
+const COUNT = '\\d+|' + Object.keys(NUMBER_WORDS).join('|');
 
 export const UNIT = '(?:minute|hour|day|week|month|quarter|year)';
-export const DUR = `(?:(?:${NUM})[\\s-]+${UNIT}s?)`;
+export const DUR = `(?:(?:${COUNT})[\\s-]+${UNIT}s?)`;
 export const MONEY =
   '(?:\\$\\s?\\d[\\d,]*(?:\\.\\d+)?(?:\\s?(?:k|million)\\b)?(?:\\s?(?:USDC?|dollars)\\b)?|\\d[\\d,]*(?:\\.\\d+)?(?:\\s?(?:k|million))?\\s?(?:USDC?|dollars|ETH|eth|ether)\\b)';
 
 export function parseDuration(text) {
-  const m = new RegExp(`(${NUM})[\\s-]+(${UNIT})s?`, 'i').exec(text);
-  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : WORDS[m[1].toLowerCase()];
-  return { n, unit: m[2].toLowerCase() };
+  const [, count, unit] = new RegExp(`(${COUNT})[\\s-]+(${UNIT})s?`, 'i').exec(text);
+  const n = /^\d+$/.test(count) ? Number(count) : NUMBER_WORDS[count.toLowerCase()];
+  return { n, unit: unit.toLowerCase() };
 }
-export const seconds = d => d.n * SECONDS[d.unit];
-export const sayDuration = d => `${d.n} ${d.unit}${d.n === 1 ? '' : 's'}`;
+export const seconds = duration => duration.n * SECONDS[duration.unit];
+export const sayDuration = ({ n, unit }) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 // How many whole periods fit in a span. A year is 12 months or 4 quarters, whatever the day count says.
 export function periodsIn(span, every) {
-  const M = { month: 1, quarter: 3, year: 12 };
-  const [a, b] =
-    M[span.unit] && M[every.unit] ? [span.n * M[span.unit], every.n * M[every.unit]] : [seconds(span), seconds(every)];
-  return b > 0 && a % b === 0 ? a / b : null;
+  const MONTHS = { month: 1, quarter: 3, year: 12 };
+  const inMonths = MONTHS[span.unit] && MONTHS[every.unit];
+  const length = inMonths ? span.n * MONTHS[span.unit] : seconds(span);
+  const period = inMonths ? every.n * MONTHS[every.unit] : seconds(every);
+  return period > 0 && length % period === 0 ? length / period : null;
 }
 
 export function parseMoney(text) {
   const asset = /eth/i.test(text) ? 'eth' : 'usd';
-  const m = /(\d[\d,]*)(?:\.(\d+))?\s?(k\b|million)?/i.exec(text);
-  if (/,/.test(m[1]) && !/^\d{1,3}(,\d{3})+$/.test(m[1]))
+  const [, whole, fraction = '', scale] = /(\d[\d,]*)(?:\.(\d+))?\s?(k\b|million)?/i.exec(text);
+  if (/,/.test(whole) && !/^\d{1,3}(,\d{3})+$/.test(whole))
     return { asset, error: `“${text.trim()}” has a comma in an odd place.` };
-  const zeros = !m[3] ? 0 : m[3].toLowerCase() === 'k' ? 3 : 6;
-  const frac = m[2] || '',
-    places = DECIMALS[asset] + zeros;
-  if (frac.length > places)
+  const zeros = !scale ? 0 : scale.toLowerCase() === 'k' ? 3 : 6;
+  const places = DECIMALS[asset] + zeros;
+  if (fraction.length > places)
     return { asset, error: `“${text.trim()}” has more decimal places than the currency allows.` };
-  const amount = BigInt(m[1].replace(/,/g, '') + frac) * 10n ** BigInt(places - frac.length);
+  const amount = BigInt(whole.replace(/,/g, '') + fraction) * 10n ** BigInt(places - fraction.length);
   return amount > 0n ? { asset, amount: String(amount) } : { asset, error: 'The amount has to be more than zero.' };
 }
 export function sayMoney(amount, asset) {
-  const d = DECIMALS[asset],
-    s = String(amount).padStart(d + 1, '0');
-  let whole = s.slice(0, -d).replace(/\B(?=(\d{3})+$)/g, ','),
-    frac = s.slice(-d).replace(/0+$/, '');
-  if (asset === 'usd' && frac.length === 1) frac += '0';
-  const n = whole + (frac ? '.' + frac : '');
-  return asset === 'usd' ? '$' + n : n + ' ETH';
+  const decimals = DECIMALS[asset];
+  const digits = String(amount).padStart(decimals + 1, '0');
+  const whole = digits.slice(0, -decimals).replace(/\B(?=(\d{3})+$)/g, ',');
+  let fraction = digits.slice(-decimals).replace(/0+$/, '');
+  if (asset === 'usd' && fraction.length === 1) fraction += '0'; // $2.50, not $2.5
+  const number = whole + (fraction ? '.' + fraction : '');
+  return asset === 'usd' ? '$' + number : number + ' ETH';
 }

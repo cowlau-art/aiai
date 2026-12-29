@@ -20,7 +20,7 @@
 <section id="yours"><div class="in">
   <h1>Trade energy with AI</h1>
   <p class="lead">Say the deal you want in everyday words. The AI writes it as a smart contract. Then a year of real California prices runs through it, hour by hour, and you see who pays whom.</p>
-  <div class="two-up">
+  <div class="deal-columns">
     <div class="chat"><div id="talk" role="log" aria-live="polite" aria-label="Conversation"></div>
       <form id="ask"><label class="vh" for="msg">Your message</label><textarea id="msg" rows="1" maxlength="3000" placeholder="Say it how you’d text it"></textarea><button>Send</button></form><div class="own" id="own"></div></div>
     <div class="terms"><div class="count" id="count" aria-live="polite"></div><div id="clauses"></div><button id="lawyers">Send in the lawyers</button></div>
@@ -36,17 +36,17 @@
 <section id="run"><div class="in">
   <div class="hd"><h2>Watch it run</h2><p id="when"></p></div>
   <div class="pipe" id="pipe">
-    <article id="st1"><h3>The grid</h3><p class="src">CAISO publishes the price. A meter counts the power.</p><div id="grid"></div></article>
-    <article id="st2"><h3>Chainlink</h3><p class="src">Seven nodes each look it up. Five have to match.</p><div class="nodes" id="nodes"></div><p id="link"></p></article>
-    <article id="st3"><h3>The contract</h3><p class="src">Checks every rule in the deal, in order.</p><ol id="rules"></ol></article>
-    <article id="st4"><h3>The money</h3><p class="src">Moves by itself, out of the collateral.</p><div id="money"></div></article>
+    <article><h3>The grid</h3><p class="source-note">CAISO publishes the price. A meter counts the power.</p><div id="grid"></div></article>
+    <article><h3>Chainlink</h3><p class="source-note">Seven nodes each look it up. Five have to match.</p><div class="nodes" id="nodes"></div><p id="link"></p></article>
+    <article id="st3"><h3>The contract</h3><p class="source-note">Checks every rule in the deal, in order.</p><ol id="rules"></ol></article>
+    <article><h3>The money</h3><p class="source-note">Moves by itself, out of the collateral.</p><div id="money"></div></article>
   </div>
-  <div class="tl"><canvas id="strip" width="720" height="70" role="img" aria-label="What each day was worth, to you above the line and to the farm below it"></canvas></div>
-  <div class="bar2"><button id="play">Play the year</button><button id="hour">One hour</button><button id="month">To the next bill</button><button id="again">Start over</button></div>
+  <div class="timeline"><canvas id="strip" width="720" height="70" role="img" aria-label="What each day was worth, to you above the line and to the farm below it"></canvas></div>
+  <div class="controls"><button id="play">Play the year</button><button id="hour">One hour</button><button id="month">To the next bill</button><button id="again">Start over</button></div>
   <div class="jump" id="jump"></div>
   <div class="jump" id="trouble"></div>
   <ol class="feedlog" id="runLog" aria-live="polite"></ol>
-  <div class="hd c2"><h3>The code it’s running</h3><div class="btns"><a id="remix2" target="_blank" rel="noopener">Open in Remix ↗</a></div></div>
+  <div class="hd code-heading"><h3>The code it’s running</h3><div class="btns"><a id="remix2" target="_blank" rel="noopener">Open in Remix ↗</a></div></div>
   <p class="fine">Highlighted lines are the ones that changed the result this hour. Not audited. The Chainlink part is a picture of how it works. This page reads the saved prices directly.</p>
   <pre class="live" id="live" tabindex="0" aria-label="Solidity source"></pre>
 </div></section>
@@ -56,17 +56,17 @@
   <p class="lead">Now step back. Your data center uses 100 megawatts around the clock, about as much as 80,000 homes. Buy clean power and see which hours you cover. The prices, sunshine and wind are California’s own, from November 2025 to October 2026.</p>
   <div class="desk">
     <div class="ctl">
-      <label>Solar <output id="oSolar"></output><input id="solar" type="range" min="0" max="200" step="5" value="100"></label>
-      <label>Wind <output id="oWind"></output><input id="wind" type="range" min="0" max="200" step="5" value="0"></label>
-      <label>Battery <output id="oBat"></output><input id="battery" type="range" min="0" max="200" step="10" value="0"></label>
-      <div class="pre" role="group" aria-label="Try a mix"><button data-mix="100,0,0">All solar</button><button data-mix="50,50,0">Half and half</button><button data-mix="80,80,200">Go big</button></div>
+      <label>Solar <output></output><input id="solar" type="range" min="0" max="200" step="5" value="100"></label>
+      <label>Wind <output></output><input id="wind" type="range" min="0" max="200" step="5" value="0"></label>
+      <label>Battery <output></output><input id="battery" type="range" min="0" max="200" step="10" value="0"></label>
+      <div class="presets" role="group" aria-label="Try a mix"><button data-mix="100,0,0">All solar</button><button data-mix="50,50,0">Half and half</button><button data-mix="80,80,200">Go big</button></div>
       <p class="hint">Solar and wind are sized by how much they make in a year, compared with what the data center uses. The battery holds four hours.</p>
     </div>
     <div class="map">
-      <div class="two"><p><b id="yearly"></b>clean on paper, adding up the whole year</p><p class="hot"><b id="hourly"></b>clean for real, matched hour by hour</p></div>
-      <div class="heat"><div class="ax" aria-hidden="true"><span>midnight</span><span>noon</span><span>11 pm</span></div><canvas id="heat" width="365" height="24" role="img" aria-label="Every hour of the year, brighter where clean power covers it"></canvas></div>
-      <div class="mon" id="mon" aria-hidden="true"></div>
-      <div class="key"><span class="sw"></span> <span>no clean power</span><i></i><span>fully covered</span><output id="tip" aria-live="off">Point at any hour</output></div>
+      <div class="scores"><p><b id="yearly"></b>clean on paper, adding up the whole year</p><p class="hot"><b id="hourly"></b>clean for real, matched hour by hour</p></div>
+      <div class="heat"><div class="hour-labels" aria-hidden="true"><span>midnight</span><span>noon</span><span>11 pm</span></div><canvas id="heat" width="365" height="24" role="img" aria-label="Every hour of the year, brighter where clean power covers it"></canvas></div>
+      <div class="months" id="mon" aria-hidden="true"></div>
+      <div class="key"><span>no clean power</span><i></i><span>fully covered</span><output id="tip" aria-live="off">Point at any hour</output></div>
     </div>
   </div>
   <p class="why" id="insight" aria-live="polite"></p>
@@ -76,44 +76,44 @@
   <div class="hd"><h2>Now look at the bill</h2><p>Same mix as above. You sign a fixed price with each farm.</p></div>
   <div class="desk">
     <div class="ctl">
-      <label>Solar farm’s fixed price <output id="oSp"></output><input id="solarPrice" type="range" min="0" max="80" value="30"></label>
-      <label>Wind farm’s fixed price <output id="oWp"></output><input id="windPrice" type="range" min="0" max="80" value="35"></label>
+      <label>Solar farm’s fixed price <output></output><input id="solarPrice" type="range" min="0" max="80" value="30"></label>
+      <label>Wind farm’s fixed price <output></output><input id="windPrice" type="range" min="0" max="80" value="35"></label>
       <fieldset><legend>Where the wind farm is</legend><label><input type="radio" name="zone" value="SP15" checked> Southern California, near the data center</label><label><input type="radio" name="zone" value="NP15"> Northern California</label></fieldset>
-      <label>Use less when power is above <output id="oTr"></output><input id="trigger" type="range" min="40" max="210" step="10" value="210"></label>
+      <label>Use less when power is above <output></output><input id="trigger" type="range" min="40" max="210" step="10" value="210"></label>
     </div>
     <div>
       <div class="nums" id="nums"></div>
       <div id="bars"></div>
-      <div class="lg"><span><i class="a"></i>Buying at the market price</span><span><i class="b"></i>With your contracts</span></div>
+      <div class="legend"><span><i class="market"></i>Buying at the market price</span><span><i class="contracts"></i>With your contracts</span></div>
     </div>
   </div>
   <p class="fine" id="billnote"></p>
 </div></section>
 
-<section class="dm" id="trade"><div class="in">
+<section class="demo" id="trade"><div class="in">
   <div class="hd"><h2>Trade an hour of power</h2><p>PowerAuction.sol</p></div>
   <p class="lead">Buyers and sellers each say their price. Then everyone gets the same one. You’re the data center.</p>
-  <div class="box e">
-    <div class="paper"><div id="curve"></div><div class="lg"><span><i class="s"></i>Sellers, cheapest first</span><span><i class="d"></i>Buyers, highest first</span></div></div>
+  <div class="box demo-box">
+    <div class="paper"><div id="curve"></div><div class="legend"><span><i class="sellers"></i>Sellers, cheapest first</span><span><i class="buyers"></i>Buyers, highest first</span></div></div>
     <div class="say">
       <div class="gb seg" role="group" aria-label="Which hour" id="hours"></div>
-      <label class="sl">The most you’ll pay <output id="oBid"></output><input id="bid" type="range" min="0" max="300" step="5" value="160"></label>
+      <label class="sl">The most you’ll pay <output></output><input id="bid" type="range" min="0" max="300" step="5" value="160"></label>
       <div id="tradeSay" aria-live="polite"></div>
       <div class="gb" id="tradeBtns"></div>
     </div>
   </div>
-  <div class="led" id="tradeLed"></div>
+  <div class="ledger" id="tradeLed"></div>
 </div></section>
 
-<section class="dm alt" id="hedge"><div class="in">
+<section class="demo alt" id="hedge"><div class="in">
   <div class="hd"><h2>Lock in a price</h2><p>PowerSwap.sol</p></div>
   <p class="lead">This is a virtual power purchase agreement. When the market price is above your fixed price, the wind farm pays you the difference. When it’s below, you pay the farm. Both sides leave collateral in the contract, so there’s money behind the promise.</p>
-  <div class="box e">
-    <div class="paper"><div class="st"><b id="swHour"></b><span id="swNow"></span></div><div id="swChart"></div><div id="swHeld"></div></div>
+  <div class="box demo-box">
+    <div class="paper"><div class="status"><b id="swHour"></b><span id="swNow"></span></div><div id="swChart"></div><div id="swHeld"></div></div>
     <div class="say">
       <div class="gb seg" role="group" aria-label="Which week" id="weeks"></div>
-      <label class="sl">Fixed price <output id="oStrike"></output><input id="strike" type="range" min="0" max="100" step="5" value="40"></label>
-      <label class="sl">Collateral each <output id="oMargin"></output><input id="margin" type="range" min="10" max="500" step="10" value="200"></label>
+      <label class="sl">Fixed price <output></output><input id="strike" type="range" min="0" max="100" step="5" value="40"></label>
+      <label class="sl">Collateral each <output></output><input id="margin" type="range" min="10" max="500" step="10" value="200"></label>
       <label class="ck"><input type="checkbox" id="cure" checked> The losing side answers margin calls</label>
       <div id="swSay" aria-live="polite"></div>
       <div class="gb row"><button id="swPlay">Play the week</button><button id="swStep">Settle one hour</button></div>
@@ -122,41 +122,41 @@
   <ol class="feedlog" id="swLog"></ol>
 </div></section>
 
-<section class="dm" id="match"><div class="in">
+<section class="demo" id="match"><div class="in">
   <div class="hd"><h2>Prove it was clean</h2><p>HourlyCertificates.sol</p></div>
   <p class="lead">A certificate is a receipt for clean power. These ones carry the hour they were made, so noon sunshine can’t cover a midnight server.</p>
-  <div class="box e">
-    <div class="paper"><div id="day"></div><div class="lg"><span><i class="m"></i>Covered</span><span><i class="g"></i>Certificates you hold</span><span><i class="u"></i>Power used</span></div></div>
+  <div class="box demo-box">
+    <div class="paper"><div id="day"></div><div class="legend"><span><i class="matched"></i>Covered</span><span><i class="spare"></i>Certificates you hold</span><span><i class="used"></i>Power used</span></div></div>
     <div class="say"><div id="certSay" aria-live="polite"></div><div class="gb" id="certBtns"></div></div>
   </div>
 </div></section>
 
-<section class="dm alt" id="flex"><div class="in">
+<section class="demo alt" id="flex"><div class="in">
   <div class="hd"><h2>Get paid to use less</h2><p>FlexContract.sol</p></div>
   <p class="lead">On a hot evening the grid runs short. It pays the data center to move work to another hour. But less than what? The contract compares with the same hour on the last ten normal days.</p>
-  <div class="box e">
+  <div class="box demo-box">
     <div class="paper"><div id="flexChart"></div></div>
     <div class="say">
       <p>The grid calls 7 pm. You promised to drop <b>20 MW</b>.</p>
-      <label class="sl">You drop <output id="oDrop"></output><input id="drop" type="range" min="0" max="30" value="20"></label>
-      <label class="sl">Extra power you burned on the days before <output id="oGame"></output><input id="burn" type="range" min="0" max="20" value="0"></label>
+      <label class="sl">You drop <output></output><input id="drop" type="range" min="0" max="30" value="20"></label>
+      <label class="sl">Extra power you burned on the days before <output></output><input id="burn" type="range" min="0" max="20" value="0"></label>
       <div id="flexSay" aria-live="polite"></div>
     </div>
   </div>
 </div></section>
 
-<section class="dm" id="feed"><div class="in">
+<section class="demo" id="feed"><div class="in">
   <div class="hd"><h2>Try to fool Chainlink</h2><p>ChainlinkFeed.sol</p></div>
   <p class="lead">A contract can’t look up a price, so everything depends on who tells it. The right price this hour is $45. Two things can go wrong: the messengers lie, or the source is wrong.</p>
-  <div class="box e">
+  <div class="box demo-box">
     <div class="paper"><div class="nodes big" id="fnodes"></div><ol class="path" id="fpath"></ol></div>
     <div class="say">
-      <label class="sl">Nodes that lie, and say $300 <output id="oLie"></output><input id="lie" type="range" min="0" max="7" value="0"></label>
-      <fieldset class="src3"><legend>What CAISO publishes</legend><label><input type="radio" name="src" value="ok" checked> $45, which is right</label><label><input type="radio" name="src" value="soon"> $450 by mistake, corrected the next day</label><label><input type="radio" name="src" value="late"> $450 by mistake, corrected two weeks later</label></fieldset>
+      <label class="sl">Nodes that lie, and say $300 <output></output><input id="lie" type="range" min="0" max="7" value="0"></label>
+      <fieldset class="mistakes"><legend>What CAISO publishes</legend><label><input type="radio" name="src" value="ok" checked> $45, which is right</label><label><input type="radio" name="src" value="soon"> $450 by mistake, corrected the next day</label><label><input type="radio" name="src" value="late"> $450 by mistake, corrected two weeks later</label></fieldset>
       <p id="feedSay" aria-live="polite"></p>
     </div>
   </div>
-  <div class="pi"><div><h3>See one that ran</h3><p>In 2026 Hilding Wollbo built <a href="https://github.com/wollbo/powerindex">PowerIndex</a> for a Chainlink hackathon. It put Nordic power prices on a test blockchain. I wrote an adapter, so these contracts can settle on them. This button asks his contract directly.</p></div><div><button id="pi">Read it from the blockchain</button><div id="piOut" aria-live="polite"></div></div></div>
+  <div class="powerindex"><div><h3>See one that ran</h3><p>In 2026 Hilding Wollbo built <a href="https://github.com/wollbo/powerindex">PowerIndex</a> for a Chainlink hackathon. It put Nordic power prices on a test blockchain. I wrote an adapter, so these contracts can settle on them. This button asks his contract directly.</p></div><div><button id="pi">Read it from the blockchain</button><div id="piOut" aria-live="polite"></div></div></div>
 </div></section>
 
 <section class="code" id="code"><div class="in">

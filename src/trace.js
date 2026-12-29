@@ -1,6 +1,7 @@
 // Shows what one function of a generated contract does, line by line. It reads the Solidity itself, so the picture can't
 // drift away from the code: every row is a real line, and a refusal lands on the line whose message came back.
-const ASK = {
+// The question each check asks, by the message it refuses with.
+const QUESTIONS = {
   'only payer': 'Is this the payer?',
   'only payee': 'Is this the person being paid?',
   'only approver': 'Is this someone who can approve?',
@@ -81,7 +82,8 @@ const ASK = {
   'already waiting': 'Is no handover already waiting?',
   'nothing waiting': 'Is a handover waiting?',
 };
-const IF = [
+// The question each "if" asks, by its condition.
+const BRANCHES = [
   [/^what == 4/, 'Is it a report about the weather?'],
   [/^value [<>] LIMIT/, 'Did it cross the limit?'],
   [/^what == 2/, 'Is it a report from the sensor?'],
@@ -94,7 +96,10 @@ const IF = [
   [/^dollars > 0/, 'Are there dollars to pay out?'],
   [/^coins > 0/, 'Is there ETH to pay out?'],
 ];
-const DO = [
+const OWED_TO = { payTo: 'whoever they chose', from: 'the seller' };
+const POOL_SIDE = { coins: 'ETH', dollars: 'dollars' };
+// What the other lines do. Lines that aren't here are left out of the picture.
+const ACTIONS = [
   [/^latest = value/, 'Write down the number'],
   [/^badHours = /, 'Write down the new count'],
   [/^loss = |^uint256 loss = /, 'Work out how much was lost'],
@@ -108,21 +113,17 @@ const DO = [
   [/^(settled|closed) = true/, 'Close the deal'],
   [/^funded = true|^deposited = true/, 'Write down that the money is in'],
   [/^(startedAt|lentAt) = block/, 'Start the clock'],
-  [
-    /^owed(Eth)?\[(\w+)\] \+=/,
-    m =>
-      `Set money aside for ${/^payTo$/.test(m[2]) ? 'whoever they chose' : m[2] === 'from' ? 'the seller' : m[2] === 'maker' ? 'the maker' : 'the ' + m[2]}`,
-  ],
+  [/^owed(Eth)?\[(\w+)\] \+=/, ([, , who]) => `Set money aside for ${OWED_TO[who] || 'the ' + who}`],
   [/^owed\[msg.sender\] \+=/, 'Set their part aside for them'],
   [/^_take\(/, 'Take in the dollars'],
   [/^opened = true/, 'Open the pool'],
   [/^uint256 (bought|got) = quote/, 'Work out the trade from the pool’s formula'],
   [
     /^(coins|dollars) (\+|-)=/,
-    m =>
-      `${m[2] === '+' ? 'Add' : 'Take'} the ${m[1] === 'coins' ? 'ETH' : 'dollars'} ${m[2] === '+' ? 'to' : 'from'} the pool`,
+    ([, side, sign]) =>
+      `${sign === '+' ? 'Add' : 'Take'} the ${POOL_SIDE[side]} ${sign === '+' ? 'to' : 'from'} the pool`,
   ],
-  [/^(coins|dollars) = 0/, m => `Empty the pool of ${m[1] === 'coins' ? 'ETH' : 'dollars'}`],
+  [/^(coins|dollars) = 0/, ([, side]) => `Empty the pool of ${POOL_SIDE[side]}`],
   [/^_sendEth\(/, 'Send the ETH'],
   [/^sold\+\+/, 'Count the ticket'],
   [/^_move\(from, msg/, 'Hand over the ticket'],
@@ -174,67 +175,84 @@ const DO = [
   [/^_send\(/, 'Send the money'],
 ];
 
-const INSIDE = /\b(_fromChainlink|_price|_move)\(/;
-export function trace(code, fn, r) {
-  const all = code.split('\n'),
-    rows = [],
-    head = all.findIndex(l => l.startsWith(`    function ${fn}(`) && l.endsWith('{'));
-  if (head < 0) return null;
-  let over = false;
-  const add = (i, x, state) => rows.push({ line: i + 1, code: all[i].trim(), ...x, state: over ? 'skipped' : state });
-  const close = i => {
-    const pad = /^ */.exec(all[i])[0];
-    let j = i + 1;
-    while (all[j] !== pad + '}') j++;
-    return j;
+// Functions whose lines are shown in place of the call to them.
+const SHOWN_INLINE = /\b(_fromChainlink|_price|_move)\(/;
+const REQUIRE = /^(?:require\(.*|revert\()"([^"]+)"\);$/;
+const questionFor = condition => BRANCHES.find(([pattern]) => pattern.test(condition))?.[1];
+
+// Lists the lines that `fn` ran, given what the simulator said about it. Each row has a state: "yes" (a check passed or a
+// line ran), "nope" (an if that was skipped), "wait" (not enough votes yet), "no" (the refusal), or "skipped" (never reached).
+export function trace(code, fn, result) {
+  const source = code.split('\n');
+  const start = source.findIndex(line => line.startsWith(`    function ${fn}(`) && line.endsWith('{'));
+  if (start < 0) return null;
+  const rows = [];
+  let isOver = false; // after a refusal or an early return, the rest never ran
+
+  const add = (index, row, state) =>
+    rows.push({ line: index + 1, code: source[index].trim(), ...row, state: isOver ? 'skipped' : state });
+
+  // The closing brace of the block that opens on this line has the same indent.
+  const endOfBlock = index => {
+    const indent = /^ */.exec(source[index])[0];
+    return source.indexOf(indent + '}', index + 1);
   };
-  const went = (cond, from, to) =>
-    r.if && cond in r.if ? r.if[cond] : r.ok ? true : all.slice(from, to).some(l => l.includes(`"${r.why}"`));
-  const read = (from, to) => {
+
+  // Whether an if block ran. The simulator says so when it matters. Otherwise it did, unless the refusal came from
+  // somewhere else.
+  const didRun = (condition, from, to) => {
+    if (result.branches && condition in result.branches) return result.branches[condition];
+    return result.ok || source.slice(from, to).some(line => line.includes(`"${result.why}"`));
+  };
+
+  const addCheck = (index, why) => {
+    const refused = !isOver && !result.ok && why === result.why;
+    add(index, { text: QUESTIONS[why] || why, why, check: true }, refused ? 'no' : 'yes');
+    if (refused) isOver = true;
+  };
+
+  const readLines = (from, to) => {
     for (let i = from; i < to; i++) {
-      const s = all[i].trim(),
-        check =
-          /^(?:require\(.*|revert\()"([^"]+)"\);$/.exec(s)?.[1] ??
-          (/_voter\(msg\.sender\)/.test(s) ? 'only approver' : null),
-        block = /^if \((.*)\) \{$/.exec(s),
-        one = /^if \((.*?)\) (?!return)/.exec(s),
-        sub = INSIDE.exec(s),
-        act = DO.find(([re]) => re.test(s));
-      if (check) {
-        const bad = !over && !r.ok && check === r.why;
-        add(i, { text: ASK[check] || check, why: check, check: true }, bad ? 'no' : 'yes');
-        if (bad) over = true;
+      const line = source[i].trim();
+      const why = REQUIRE.exec(line)?.[1] ?? (line.includes('_voter(msg.sender)') ? 'only approver' : null);
+      const block = /^if \((.*)\) \{$/.exec(line)?.[1];
+      const oneLiner = /^if \((.*?)\) (?!return)/.exec(line)?.[1];
+      if (why) {
+        addCheck(i, why);
       } else if (block) {
-        const end = close(i),
-          yes = went(block[1], i, end),
-          text = IF.find(([re]) => re.test(block[1]));
-        if (text) add(i, { text: text[1], check: true }, yes ? 'yes' : 'nope');
-        if (yes) read(i + 1, end);
+        const end = endOfBlock(i);
+        const ran = didRun(block, i, end);
+        const question = questionFor(block);
+        if (question) add(i, { text: question, check: true }, ran ? 'yes' : 'nope');
+        if (ran) readLines(i + 1, end);
         i = end;
-      } else if (/^if .* return;$/.test(s)) {
-        const text = /VOTES_NEEDED/.test(s) ? 'Are there enough votes yet?' : null;
-        if (text) add(i, { text, check: true }, r.vote ? 'wait' : 'yes');
-        if (r.vote) over = true;
-      } else if (s === 'return;') {
-        if (!over) return (over = true);
-      } else if (one && r.if && one[1] in r.if) {
-        if (r.if[one[1]]) add(i, { text: IF.find(([re]) => re.test(one[1]))?.[1] || s, check: true }, 'yes');
+      } else if (/^if .* return;$/.test(line)) {
+        if (line.includes('VOTES_NEEDED'))
+          add(i, { text: 'Are there enough votes yet?', check: true }, result.vote ? 'wait' : 'yes');
+        if (result.vote) isOver = true;
+      } else if (line === 'return;') {
+        if (!isOver) {
+          isOver = true;
+          return;
+        }
+      } else if (oneLiner && result.branches && oneLiner in result.branches) {
+        if (result.branches[oneLiner]) add(i, { text: questionFor(oneLiner) || line, check: true }, 'yes');
       } else {
-        if (act) {
-          const m = act[0].exec(s);
-          add(i, { text: typeof act[1] === 'function' ? act[1](m) : act[1] }, 'yes');
-        }
-        if (sub) {
-          const at = all.findIndex(l => l.startsWith(`    function ${sub[1]}(`));
-          if (at > 0) read(at + 1, close(at));
-        }
+        const [pattern, text] = ACTIONS.find(([pattern]) => pattern.test(line)) || [];
+        if (pattern) add(i, { text: typeof text === 'function' ? text(pattern.exec(line)) : text }, 'yes');
+        const inline = SHOWN_INLINE.exec(line);
+        if (inline) readBodyOf(`    function ${inline[1]}(`);
       }
     }
   };
-  for (const [, m] of all[head].matchAll(/ (live|member|guard)(?= )/g)) {
-    const at = all.findIndex(l => l.startsWith(`    modifier ${m}()`));
-    if (at > 0) read(at + 1, close(at));
-  }
-  read(head + 1, close(head));
+  const readBodyOf = opening => {
+    const index = source.findIndex(line => line.startsWith(opening));
+    if (index > 0) readLines(index + 1, endOfBlock(index));
+  };
+
+  // Modifiers run before the function's own lines.
+  for (const [, modifier] of source[start].matchAll(/ (live|member|guard)(?= )/g))
+    readBodyOf(`    modifier ${modifier}()`);
+  readLines(start + 1, endOfBlock(start));
   return rows;
 }

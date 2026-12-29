@@ -1,528 +1,591 @@
-// The four clauses a bigger project adds to a payment that waits for approval: a vote, a late penalty, a holdback and a
-// judge. Each is one exact sentence. A deal with any of them becomes kind "project" and gets the contract in this file.
-import { DUR, parseDuration, sayDuration, sayMoney, seconds } from './units.js';
+// The clauses a bigger project adds to a payment that waits for approval: a vote, a late penalty, a holdback, weather days,
+// a rising cost and a judge. Each is one exact sentence. A deal with any of them becomes kind "project" and gets the
+// contract in this file.
+import { REPORT_ADDRESSES, REPORT_FUNCTIONS, REPORT_INTERFACE, REPORT_SETUP } from './kinds/contract.js';
+import { PARTY, PCT, capitalize, joinNames, parsePercent, person, personList, sameName, sayPercent } from './shared.js';
+import { DAY, DUR, parseDuration, sayDuration, seconds } from './units.js';
 
-export const NAME =
-    '(?:[Tt]he [a-z]+|[Mm]y [a-z]+|me|I|(?!(?:Pay|Refund|Hold|Each|And|Then|Or|If|When)\\b)[A-Z][\\w’-]*(?: [A-Z][\\w’-]*)?)',
-  PCT = '(\\d+(?:\\.\\d{1,2})?)\\s?%';
-const who = s => (/^(?:me|I)$/.test(s) ? 'You' : s.replace(/^(?:my|the) /i, 'the ')),
-  bps = s => Math.round(Number(s) * 100),
-  pct = b => `${b / 100}%`,
-  low = s => (s === 'You' ? 'me' : s);
-const list = a => a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
+const me = who => (who === 'You' ? 'me' : who);
+
+// How each clause is written, what it becomes, how it's said back, and its color on the page.
 const CLAUSES = {
-  votes: [
-    `(\\d+) of (${NAME}(?:, ${NAME})*,? and ${NAME}) approves?`,
-    m => ({ need: Number(m[1]), who: m[2].split(/,? and |, /).map(who) }),
-    v => `${v.need} of ${list(v.who.map(low))} approve.`,
-  ],
-  late: [
-    `[Ee]ach payment loses ${PCT} for every (day|week|month) after (${DUR}),? up to ${PCT}`,
-    m => ({ rate: bps(m[1]), every: { n: 1, unit: m[2] }, after: parseDuration(m[3]), max: bps(m[4]) }),
-    v =>
-      `Each payment loses ${pct(v.rate)} for every ${v.every.unit} after ${sayDuration(v.after)}, up to ${pct(v.max)}.`,
-  ],
-  hold: [
-    `[Hh]old back ${PCT} of each payment for (${DUR})`,
-    m => ({ part: bps(m[1]), for: parseDuration(m[2]) }),
-    v => `Hold back ${pct(v.part)} of each payment for ${sayDuration(v.for)}.`,
-  ],
-  weather: [
-    'Each bad weather day from Chainlink adds a day to the deadlines, up to (\\d{1,4}) days',
-    m => ({ max: Number(m[1]) }),
-    v => `Each bad weather day from Chainlink adds a day to the deadlines, up to ${v.max} days.`,
-  ],
-  cost: [
-    `If ([a-z]{2,20}) goes up more than ${PCT},? pay the extra,? up to ${PCT}`,
-    m => ({ thing: m[1], over: bps(m[2]), max: bps(m[3]) }),
-    v => `If ${v.thing} goes up more than ${pct(v.over)}, pay the extra, up to ${pct(v.max)}.`,
-  ],
-  judge: [
-    `(${NAME}) settles? arguments`,
-    m => who(m[1]),
-    v => `${v === 'You' ? 'I settle' : v[0].toUpperCase() + v.slice(1) + ' settles'} arguments.`,
-  ],
+  votes: {
+    re: `(\\d+) of (${PARTY}(?:, ${PARTY})*,? and ${PARTY}) approves?`,
+    read: ([, need, who]) => ({ need: Number(need), who: personList(who) }),
+    say: ({ need, who }) => `${need} of ${joinNames(who.map(me))} approve.`,
+    type: 'approver',
+  },
+  late: {
+    re: `[Ee]ach payment loses ${PCT} for every (day|week|month) after (${DUR}),? up to ${PCT}`,
+    read: ([, rate, unit, after, max]) => ({
+      rate: parsePercent(rate),
+      every: { n: 1, unit },
+      after: parseDuration(after),
+      max: parsePercent(max),
+    }),
+    say: ({ rate, every, after, max }) =>
+      `Each payment loses ${sayPercent(rate)} for every ${every.unit} after ${sayDuration(after)}, up to ${sayPercent(max)}.`,
+    type: 'cancel',
+  },
+  hold: {
+    re: `[Hh]old back ${PCT} of each payment for (${DUR})`,
+    read: ([, part, time]) => ({ part: parsePercent(part), for: parseDuration(time) }),
+    say: hold => `Hold back ${sayPercent(hold.part)} of each payment for ${sayDuration(hold.for)}.`,
+    type: 'time',
+  },
+  weather: {
+    re: 'Each bad weather day from Chainlink adds a day to the deadlines, up to (\\d{1,4}) days',
+    read: ([, max]) => ({ max: Number(max) }),
+    say: ({ max }) => `Each bad weather day from Chainlink adds a day to the deadlines, up to ${max} days.`,
+    type: 'time',
+  },
+  cost: {
+    re: `If ([a-z]{2,20}) goes up more than ${PCT},? pay the extra,? up to ${PCT}`,
+    read: ([, thing, over, max]) => ({ thing, over: parsePercent(over), max: parsePercent(max) }),
+    say: ({ thing, over, max }) =>
+      `If ${thing} goes up more than ${sayPercent(over)}, pay the extra, up to ${sayPercent(max)}.`,
+    type: 'cancel',
+  },
+  judge: {
+    re: `(${PARTY}) settles? arguments`,
+    read: ([, judge]) => person(judge),
+    say: judge => `${judge === 'You' ? 'I settle' : `${capitalize(judge)} settles`} arguments.`,
+    type: 'approver',
+  },
 };
-export const reserve = (d, a) => (d.cost ? (BigInt(a) * BigInt(d.cost.max)) / 10000n : 0n); // locked up in case prices rise
-export const ANSWER = 30 * 86400; // how long a judge has
+
+// What's locked up with each payment in case prices rise.
+export const reserve = (deal, amount) => (deal.cost ? (BigInt(amount) * BigInt(deal.cost.max)) / 10000n : 0n);
+
+const JUDGE_TIME = 30 * DAY; // how long a judge has to answer
+
+// What Chainlink's reports are about.
+const COST = 3;
+const WEATHER = 4;
 
 // Takes these sentences out of the text, leaving blanks so the main parser sees everything else where it was.
 export function extras(text) {
-  const found = {},
-    spans = [],
-    issues = [];
+  const found = {};
+  const spans = [];
+  const issues = [];
   let rest = text;
-  for (const [id, [re, read]] of Object.entries(CLAUSES)) {
-    const r = new RegExp(`(^|[.;\\n]\\s*)(${re})(?=\\s*(?:[.;\\n]|$))`, 'g');
-    let m;
-    while ((m = r.exec(rest))) {
+  for (const [id, clause] of Object.entries(CLAUSES)) {
+    const pattern = new RegExp(`(^|[.;\\n]\\s*)(${clause.re})(?=\\s*(?:[.;\\n]|$))`, 'g');
+    for (let match = pattern.exec(rest); match; match = pattern.exec(rest)) {
+      const [, before, sentence] = match;
       if (id in found) issues.push('The deal covers the same thing twice.');
-      found[id] = read(m.slice(2));
-      const at = m.index + m[1].length,
-        n = m[2].length;
-      spans.push({
-        start: at,
-        end: at + n,
-        type: id === 'votes' || id === 'judge' ? 'approver' : id === 'late' || id === 'cost' ? 'cancel' : 'time',
-      });
-      rest = rest.slice(0, at) + ' '.repeat(n) + rest.slice(at + n);
-      r.lastIndex = at;
+      found[id] = clause.read(match.slice(2));
+      const start = match.index + before.length;
+      const end = start + sentence.length;
+      spans.push({ start, end, type: clause.type });
+      rest = rest.slice(0, start) + ' '.repeat(sentence.length) + rest.slice(end);
+      pattern.lastIndex = start;
     }
   }
   return { found, spans, rest, issues, any: Object.keys(found).length > 0 };
 }
-export function problems(d) {
-  const out = [],
-    same = (a, b) => a.toLowerCase() === b.toLowerCase(),
-    v = d.votes,
-    l = d.late,
-    h = d.hold;
-  if (v) {
-    if (v.who.length > 9) out.push('A vote can have up to nine people.');
-    if (v.need < 1 || v.need > v.who.length)
-      out.push(`You need between 1 and ${v.who.length} votes from ${v.who.length} people.`);
-    if (new Set(v.who.map(x => x.toLowerCase())).size < v.who.length) out.push('The same person is in the vote twice.');
-    if (v.who.some(x => same(x, d.payee)))
-      out.push(`${d.payee} gets the money, so ${d.payee === 'You' ? 'you' : 'they'} can’t vote on it.`);
+
+// Clauses that were read but don't add up.
+export function problems({ payer, payee, refundAfter, votes, late, hold, weather, cost, judge }) {
+  const found = [];
+  if (votes) {
+    const { need, who } = votes;
+    if (who.length > 9) found.push('A vote can have up to nine people.');
+    if (need < 1 || need > who.length)
+      found.push(`You need between 1 and ${who.length} votes from ${who.length} people.`);
+    if (sameName(...who)) found.push('The same person is in the vote twice.');
+    if (who.some(voter => sameName(voter, payee)))
+      found.push(`${payee} gets the money, so ${payee === 'You' ? 'you' : 'they'} can’t vote on it.`);
   }
-  if (l) {
-    if (l.rate < 1 || l.max > 10000 || l.rate > l.max)
-      out.push('The late penalty has to be above 0%, and its limit has to be at least as big and no more than 100%.');
-    if (seconds(l.after) >= seconds(d.refundAfter))
-      out.push('The late penalty starts after the refund date, so it would never apply.');
-    if (seconds(l.after) < 1) out.push('The late penalty needs a start.');
+  if (late) {
+    if (late.rate < 1 || late.max > 10000 || late.rate > late.max)
+      found.push('The late penalty has to be above 0%, and its limit has to be at least as big and no more than 100%.');
+    if (seconds(late.after) >= seconds(refundAfter))
+      found.push('The late penalty starts after the refund date, so it would never apply.');
+    if (seconds(late.after) < 1) found.push('The late penalty needs a start.');
   }
-  if (h && (h.part < 1 || h.part > 5000 || seconds(h.for) < 1))
-    out.push('The holdback has to be between 0.01% and 50%, for at least some time.');
-  if (d.weather && d.weather.max < 1) out.push('The extra days have to be at least one.');
-  if (d.cost && (d.cost.max < 1 || d.cost.max > 10000))
-    out.push('The extra cost has to have a limit between 0.01% and 100%.');
-  if (d.judge && [d.payer, d.payee].some(x => same(x, d.judge)))
-    out.push('The judge can’t be the payer or the person being paid.');
-  return out;
+  if (hold && (hold.part < 1 || hold.part > 5000 || seconds(hold.for) < 1))
+    found.push('The holdback has to be between 0.01% and 50%, for at least some time.');
+  if (weather && weather.max < 1) found.push('The extra days have to be at least one.');
+  if (cost && (cost.max < 1 || cost.max > 10000))
+    found.push('The extra cost has to have a limit between 0.01% and 100%.');
+  if (judge && (sameName(judge, payer) || sameName(judge, payee)))
+    found.push('The judge can’t be the payer or the person being paid.');
+  return found;
 }
-export const restateExtras = d =>
+
+export const restateExtras = deal =>
   Object.entries(CLAUSES)
-    .filter(([id]) => d[id])
-    .map(([id, [, , say]]) => say(d[id]))
+    .filter(([id]) => deal[id])
+    .map(([id, clause]) => clause.say(deal[id]))
     .join(' ');
 
 /* ---- the simulator */
-export function simulateProject(d) {
-  const total = d.milestones.reduce((a, s) => a + BigInt(s.amount) + reserve(d, s.amount), 0n),
-    n = d.milestones.length;
-  const S = {
+const refuse = why => ({ ok: false, why });
+const accept = (extra = {}) => ({ ok: true, ...extra });
+const partOf = (amount, percent) => (amount * BigInt(percent)) / 10000n;
+const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+export function simulateProject(deal) {
+  const { payer, payee, milestones, votes, late, hold, weather, cost, judge } = deal;
+  const total = milestones.reduce((sum, { amount }) => sum + BigInt(amount) + reserve(deal, amount), 0n);
+  const state = {
     now: 0,
-    held: 0n,
-    left: 0n,
+    held: 0n, // everything in the contract
+    left: 0n, // the part of it still waiting on the deal
     fundedAt: null,
     paid: {},
     back: 0n,
     owed: {},
-    released: Array(n).fill(false),
-    votes: d.milestones.map(() => []),
-    heldPart: Array(n).fill(0n),
-    heldUntil: Array(n).fill(0),
+    released: milestones.map(() => false),
+    votes: milestones.map(() => []), // for each step, which voters said yes
+    heldPart: milestones.map(() => 0n),
+    heldUntil: milestones.map(() => 0),
     refunded: false,
     frozenAt: null,
-    froze: [],
+    froze: [], // which sides have used their one argument: 0 is the payer, 1 is the payee
     closed: false,
     extraDays: 0,
     rise: 0,
   };
-  const no = why => ({ ok: false, why }),
-    yes = (x = {}) => ({ ok: true, ...x }),
-    voters = d.votes ? d.votes.who : [d.approver],
-    end = () => S.fundedAt + seconds(d.refundAfter) + S.extraDays * 86400;
-  const owe = (to, x) => {
-      if (x > 0n) {
-        S.owed[to] = (S.owed[to] || 0n) + x;
-        S.left -= x;
-      }
-    },
-    live = () => (S.fundedAt === null ? 'not funded' : S.closed ? 'closed' : S.frozenAt !== null ? 'frozen' : '');
-  const penalty = () => {
-    if (!d.late) return 0;
-    const t = S.now - S.fundedAt - seconds(d.late.after) - S.extraDays * 86400;
-    return t <= 0 ? 0 : Math.min(Math.ceil(t / seconds(d.late.every)) * d.late.rate, d.late.max);
+  const voters = votes ? votes.who : [deal.approver];
+  const refundDate = () => state.fundedAt + seconds(deal.refundAfter) + state.extraDays * DAY;
+
+  const owe = (to, amount) => {
+    if (amount === 0n) return;
+    state.owed[to] = (state.owed[to] || 0n) + amount;
+    state.left -= amount;
   };
-  const M = {
-    state: S,
+  // The checks in the contract's `live` modifier. Returns the reason if one fails.
+  const notLive = () => {
+    if (state.fundedAt === null) return 'not funded';
+    if (state.closed) return 'closed';
+    return state.frozenAt === null ? null : 'frozen';
+  };
+  // What a payment approved now would lose, in hundredths of a percent. A period that has started counts in full.
+  const penalty = () => {
+    if (!late) return 0;
+    const overdue = state.now - state.fundedAt - seconds(late.after) - state.extraDays * DAY;
+    if (overdue <= 0) return 0;
+    return Math.min(Math.ceil(overdue / seconds(late.every)) * late.rate, late.max);
+  };
+  // How much of a payment is added for a rise in price.
+  const extraPart = () => (cost ? Math.min(Math.max(state.rise - cost.over, 0), cost.max) : 0);
+
+  const sim = {
+    state,
     total,
     penalty,
-    end,
+    end: refundDate,
     voters,
-    wait: s => {
-      S.now += s;
+    wait(secs) {
+      state.now += secs;
     },
-    fund(w) {
-      if (w !== d.payer) return no('only payer');
-      if (S.fundedAt !== null) return no('already funded');
-      S.fundedAt = S.now;
-      S.left = S.held = total;
-      return yes({ to: null, amount: total });
+    fund(who) {
+      if (who !== payer) return refuse('only payer');
+      if (state.fundedAt !== null) return refuse('already funded');
+      state.fundedAt = state.now;
+      state.held = total;
+      state.left = total;
+      return accept({ to: null, amount: total });
     },
-    approve(w, i) {
-      const l = live();
-      if (l) return no(l);
-      const v = voters.indexOf(w);
-      if (v < 0) return no('only approver');
-      if (!d.milestones[i]) return no('no such step');
-      if (S.released[i]) return no('already released');
-      if (S.now >= end()) return no('too late');
-      if (d.votes) {
-        if (S.votes[i].includes(v)) return no('already voted');
-        S.votes[i].push(v);
-        if (S.votes[i].length < d.votes.need) return yes({ vote: S.votes[i].length });
+    approve(who, step) {
+      const problem = notLive();
+      if (problem) return refuse(problem);
+      const voter = voters.indexOf(who);
+      if (voter < 0) return refuse('only approver');
+      if (!milestones[step]) return refuse('no such step');
+      if (state.released[step]) return refuse('already released');
+      if (state.now >= refundDate()) return refuse('too late');
+      if (votes) {
+        const yes = state.votes[step];
+        if (yes.includes(voter)) return refuse('already voted');
+        yes.push(voter);
+        if (yes.length < votes.need) return accept({ vote: yes.length });
       }
-      S.released[i] = true;
-      let x = BigInt(d.milestones[i].amount);
-      const spare = reserve(d, x),
-        extra = d.cost ? (x * BigInt(Math.min(Math.max(S.rise - d.cost.over, 0), d.cost.max))) / 10000n : 0n;
-      x += extra;
-      const p = penalty(),
-        cut = (x * BigInt(p)) / 10000n;
-      owe(d.payer, cut + spare - extra);
-      x -= cut;
-      const keep = d.hold ? (x * BigInt(d.hold.part)) / 10000n : 0n;
-      if (d.hold) {
-        S.heldPart[i] = keep;
-        S.heldUntil[i] = S.now + seconds(d.hold.for);
-      }
-      owe(d.payee, x - keep);
-      return yes({ to: d.payee, amount: x - keep, cut, keep, extra, penalty: p });
+      state.released[step] = true;
+      return release(step);
     },
-    refund(w) {
-      const l = live();
-      if (l) return no(l);
-      if (w !== d.payer) return no('only payer');
-      if (S.now < end()) return no('too early');
-      if (S.refunded) return no('already refunded');
-      const x = d.milestones.reduce((a, s, i) => (S.released[i] ? a : a + BigInt(s.amount) + reserve(d, s.amount)), 0n);
-      if (x === 0n) return no('nothing left');
-      S.refunded = true;
-      owe(d.payer, x);
-      return yes({ to: d.payer, amount: x, credit: true });
+    refund(who) {
+      const problem = notLive();
+      if (problem) return refuse(problem);
+      if (who !== payer) return refuse('only payer');
+      if (state.now < refundDate()) return refuse('too early');
+      if (state.refunded) return refuse('already refunded');
+      const amount = milestones
+        .filter((_, i) => !state.released[i])
+        .reduce((sum, step) => sum + BigInt(step.amount) + reserve(deal, step.amount), 0n);
+      if (amount === 0n) return refuse('nothing left');
+      state.refunded = true;
+      owe(payer, amount);
+      return accept({ to: payer, amount, credit: true });
     },
-    withdraw(w) {
-      const x = S.owed[w] || 0n;
-      if (x === 0n) return no('nothing due');
-      S.owed[w] = 0n;
-      S.held -= x;
-      if (w === d.payer) S.back += x;
-      else S.paid[w] = (S.paid[w] || 0n) + x;
-      return yes({ to: w, amount: x });
+    withdraw(who) {
+      const amount = state.owed[who] || 0n;
+      if (amount === 0n) return refuse('nothing due');
+      state.owed[who] = 0n;
+      state.held -= amount;
+      if (who === payer) state.back += amount;
+      else state.paid[who] = (state.paid[who] || 0n) + amount;
+      return accept({ to: who, amount });
     },
   };
-  if (d.hold)
-    M.releaseHeld = i => {
-      const l = live();
-      if (l) return no(l);
-      if (!S.heldPart[i]) return no('nothing due');
-      if (S.now < S.heldUntil[i]) return no('too early');
-      const x = S.heldPart[i];
-      S.heldPart[i] = 0n;
-      owe(d.payee, x);
-      return yes({ to: d.payee, amount: x, credit: true });
-    };
-  if (d.weather || d.cost) {
-    M.onReport = (w, what, v) => {
-      const l = live();
-      if (l) return no(l);
-      if (w !== 'Chainlink') return no('only Chainlink');
-      if (d.weather && what === 4) {
-        if (v < 0 || Math.min(v, d.weather.max) < S.extraDays) return no("the count can't go down");
-        S.extraDays = Math.min(v, d.weather.max);
-        return yes({
-          say: `Chainlink has counted ${v} bad weather day${v === 1 ? '' : 's'}. Every deadline moves ${S.extraDays} day${S.extraDays === 1 ? '' : 's'}.`,
-          if: { 'what == 4': true },
-          stop: true,
-        });
-      }
-      if (!d.cost || what !== 3) return no('unknown report');
-      S.rise = Math.max(v, 0);
-      return yes({
-        say: `Chainlink reports ${d.cost.thing} is ${v < 0 ? 'down' : 'up'} ${pct(Math.abs(v))}. ${S.rise > d.cost.over ? `That adds ${pct(Math.min(S.rise - d.cost.over, d.cost.max))} to each payment from here.` : `That’s inside the ${pct(d.cost.over)} limit, so nothing changes.`}`,
-        if: { 'what == 4': false },
-      });
-    };
-    M.facts = [
-      ...(d.weather
-        ? [1, 5].map(n => ({ label: `${n} more bad weather day${n > 1 ? 's' : ''}`, more: n, args: [4, n], lie: 0 }))
-        : []),
-      ...(d.cost
-        ? [d.cost.over + 500, Math.round(d.cost.over / 2)].map((v, i, a) => ({
-            label: `${d.cost.thing[0].toUpperCase() + d.cost.thing.slice(1)} up ${pct(v)}`,
-            args: [3, v],
-            lie: a[1 - i],
-          }))
-        : []),
-    ];
-    M.refresh = () =>
-      M.facts.forEach(f => {
-        if (f.more) {
-          f.args = [4, S.extraDays + f.more];
-          f.lie = S.extraDays;
-        }
-      });
-    M.tell = a => (a[0] === 4 ? `${a[1]} bad day${a[1] === 1 ? '' : 's'}` : `up ${pct(a[1])}`);
+
+  // Pays for one approved step: add what the cost clause allows, take off what's late, hold back a part.
+  function release(step) {
+    const base = BigInt(milestones[step].amount);
+    const extra = partOf(base, extraPart());
+    const percent = penalty();
+    const cut = partOf(base + extra, percent);
+    const earned = base + extra - cut;
+    const keep = hold ? partOf(earned, hold.part) : 0n;
+    owe(payer, cut + reserve(deal, base) - extra);
+    if (hold) {
+      state.heldPart[step] = keep;
+      state.heldUntil[step] = state.now + seconds(hold.for);
+    }
+    owe(payee, earned - keep);
+    return accept({ to: payee, amount: earned - keep, cut, keep, extra, penalty: percent });
   }
-  if (d.judge) {
-    M.freeze = w => {
-      const i = w === d.payer ? 0 : w === d.payee ? 1 : -1;
-      const l = live();
-      if (l) return no(l);
-      if (i < 0) return no('only the two sides');
-      if (S.froze.includes(i)) return no('one argument each');
-      if (S.left === 0n) return no('nothing left');
-      S.froze.push(i);
-      S.frozenAt = S.now;
-      return yes({ froze: true });
+
+  if (hold)
+    sim.releaseHeld = step => {
+      const problem = notLive();
+      if (problem) return refuse(problem);
+      const amount = state.heldPart[step];
+      if (!amount) return refuse('nothing due');
+      if (state.now < state.heldUntil[step]) return refuse('too early');
+      state.heldPart[step] = 0n;
+      owe(payee, amount);
+      return accept({ to: payee, amount, credit: true });
     };
-    M.rule = (w, x) => {
-      if (w !== d.judge) return no('only the judge');
-      if (S.frozenAt === null || S.closed) return no('nothing to settle');
-      if (x > S.left) return no('more than is left');
-      const back = S.left - x;
-      S.closed = true;
-      S.heldPart.fill(0n);
-      owe(d.payee, x);
-      owe(d.payer, back);
-      return yes({ to: d.payee, amount: x, rest: back, credit: true });
-    };
-    M.unfreeze = () => {
-      if (S.frozenAt === null || S.closed) return no('nothing to settle');
-      if (S.now < S.frozenAt + ANSWER) return no('too early');
-      S.frozenAt = null;
-      return yes({ thawed: true });
-    };
+  if (weather || cost) addReports(sim, deal, notLive);
+  if (judge) addJudge(sim, deal, { notLive, owe });
+  return sim;
+}
+
+// Chainlink's reports about the weather and the price of materials.
+function addReports(sim, { weather, cost }, notLive) {
+  const { state } = sim;
+  const countWeather = days => {
+    const extraDays = Math.min(days, weather.max);
+    if (days < 0 || extraDays < state.extraDays) return refuse("the count can't go down");
+    state.extraDays = extraDays;
+    return accept({
+      say: `Chainlink has counted ${plural(days, 'bad weather day')}. Every deadline moves ${plural(extraDays, 'day')}.`,
+      branches: { 'what == 4': true },
+    });
+  };
+  const setCost = rise => {
+    state.rise = Math.max(rise, 0);
+    const added = Math.min(state.rise - cost.over, cost.max);
+    const effect =
+      state.rise > cost.over
+        ? `That adds ${sayPercent(added)} to each payment from here.`
+        : `That’s inside the ${sayPercent(cost.over)} limit, so nothing changes.`;
+    return accept({
+      say: `Chainlink reports ${cost.thing} is ${rise < 0 ? 'down' : 'up'} ${sayPercent(Math.abs(rise))}. ${effect}`,
+      branches: { 'what == 4': false },
+    });
+  };
+  sim.onReport = (who, what, value) => {
+    const problem = notLive();
+    if (problem) return refuse(problem);
+    if (who !== 'Chainlink') return refuse('only Chainlink');
+    if (weather && what === WEATHER) return countWeather(value);
+    if (cost && what === COST) return setCost(value);
+    return refuse('unknown report');
+  };
+
+  sim.facts = [];
+  if (weather)
+    for (const more of [1, 5])
+      sim.facts.push({
+        label: `${more} more bad weather day${more > 1 ? 's' : ''}`,
+        more,
+        args: [WEATHER, more],
+        lie: 0,
+      });
+  if (cost) {
+    // One rise that's over the limit and one inside it. A lying node reports the other.
+    const over = cost.over + 500;
+    const inside = Math.round(cost.over / 2);
+    const label = rise => `${capitalize(cost.thing)} up ${sayPercent(rise)}`;
+    sim.facts.push(
+      { label: label(over), args: [COST, over], lie: inside },
+      { label: label(inside), args: [COST, inside], lie: over },
+    );
   }
-  return M;
+  // "5 more days" depends on how many have been counted already.
+  sim.refresh = () => {
+    for (const fact of sim.facts) {
+      if (!fact.more) continue;
+      fact.args = [WEATHER, state.extraDays + fact.more];
+      fact.lie = state.extraDays;
+    }
+  };
+  sim.tell = ([what, value]) => (what === WEATHER ? plural(value, 'bad day') : `up ${sayPercent(value)}`);
+}
+
+// Either side can stop the deal once. The judge then has 30 days to split what's left.
+function addJudge(sim, { payer, payee, judge }, { notLive, owe }) {
+  const { state } = sim;
+  const isStopped = () => state.frozenAt !== null && !state.closed;
+  sim.freeze = who => {
+    const problem = notLive();
+    if (problem) return refuse(problem);
+    const side = [payer, payee].indexOf(who);
+    if (side < 0) return refuse('only the two sides');
+    if (state.froze.includes(side)) return refuse('one argument each');
+    if (state.left === 0n) return refuse('nothing left');
+    state.froze.push(side);
+    state.frozenAt = state.now;
+    return accept({ froze: true });
+  };
+  sim.rule = (who, toPayee) => {
+    if (who !== judge) return refuse('only the judge');
+    if (!isStopped()) return refuse('nothing to settle');
+    if (toPayee > state.left) return refuse('more than is left');
+    const rest = state.left - toPayee;
+    state.closed = true;
+    state.heldPart.fill(0n);
+    owe(payee, toPayee);
+    owe(payer, rest);
+    return accept({ to: payee, amount: toPayee, rest, credit: true });
+  };
+  sim.unfreeze = () => {
+    if (!isStopped()) return refuse('nothing to settle');
+    if (state.now < state.frozenAt + JUDGE_TIME) return refuse('too early');
+    state.frozenAt = null;
+    return accept({ thawed: true });
+  };
 }
 
 /* ---- the contract */
-export function projectBody(d, { $, clean, eth, total, token, send, fundHead }) {
-  const n = d.milestones.length,
-    v = d.votes,
-    l = d.late,
-    h = d.hold,
-    j = d.judge,
-    w = d.weather,
-    k = d.cost,
-    V = v?.who.length,
-    on = (x, s) => (x ? s : ''),
-    own = v || d.approver !== d.payer;
-  const O = w || k,
-    more = on(w, ' + extraDays * 1 days');
-  return `${on(
-    O,
-    `// How Chainlink hands a fact to a contract: its forwarder checks the network's signatures, then calls onReport.
-interface IReceiver {
-    function onReport(bytes calldata metadata, bytes calldata report) external;
-}
-
-`,
-  )}contract Project${on(O, ' is IReceiver')} {
-    uint256 public constant TOTAL = ${total}; // ${$(total)}
-    uint256 public constant REFUND_AFTER = ${seconds(d.refundAfter)}; // ${sayDuration(d.refundAfter)}, in seconds
-${on(
-  v,
-  `    uint256 public constant VOTES_NEEDED = ${v?.need}; // out of ${V}
-`,
-)}${on(
-    l,
-    `    uint256 public constant LATE_AFTER = ${l && seconds(l.after)}; // ${l && sayDuration(l.after)}, in seconds
-    uint256 public constant LATE_EVERY = ${l && seconds(l.every)}; // one ${l?.every.unit}, in seconds
-    uint256 public constant LATE_RATE = ${l?.rate}; // ${l && pct(l.rate)}, in hundredths of a percent
-    uint256 public constant LATE_MOST = ${l?.max}; // ${l && pct(l.max)}
-`,
-  )}${on(
-    h,
-    `    uint256 public constant HOLD_PART = ${h?.part}; // ${h && pct(h.part)}, in hundredths of a percent
-    uint256 public constant HOLD_TIME = ${h && seconds(h.for)}; // ${h && sayDuration(h.for)}, in seconds
-`,
-  )}${on(
-    j,
-    `    uint256 public constant JUDGE_TIME = ${ANSWER}; // 30 days to answer, in seconds
-`,
-  )}${on(
-    w,
-    `    uint256 public constant MOST_EXTRA_DAYS = ${w?.max};
-`,
-  )}${on(
-    k,
-    `    uint256 public constant COST_LIMIT = ${k?.over}; // ${k && `${k.thing} can rise ${pct(k.over)} before it counts`}
-    uint256 public constant COST_MOST = ${k?.max}; // ${k && `at most ${pct(k.max)} more on each payment`}
-`,
-  )}    address public immutable payer; // ${clean(d.payer)}
-    address public immutable payee; // ${clean(d.payee)}
-${v ? `    address[${V}] public voters; // ${v.who.map(clean).join(', ')}` : `    address public immutable approver; // ${clean(d.approver)}`}
-${on(
-  j,
-  `    address public immutable judge; // ${clean(j || '')}
-`,
-)}${on(
-    O,
-    `    address public immutable forwarder; // Chainlink's contract, different on each blockchain
-    address public immutable workflowOwner; // anyone can send through the forwarder, so check whose workflow it is
-`,
-  )}${token.trimStart() ? token.replace(/^\n/, '') + '\n' : ''}
-    uint256[${n}] public amounts = [uint256(${d.milestones[0].amount})${d.milestones
-      .slice(1)
-      .map(s => ', ' + s.amount)
-      .join('')}];
-    bool[${n}] public released;
-${on(
-  v,
-  `    uint256[${n}] public votes;
-    mapping(uint256 => mapping(uint256 => bool)) public voted; // step, voter
-`,
-)}${on(
-    h,
-    `    uint256[${n}] public heldPart;
-    uint256[${n}] public heldUntil;
-`,
-  )}    mapping(address => uint256) public owed; // ready to be taken out
-${on(w, '    uint256 public extraDays; // bad weather days so far\n')}${on(k, '    uint256 public costRise; // how far the price has risen, in hundredths of a percent\n')}    uint256 public left; // still waiting on the deal
-    uint256 public fundedAt;
-    bool public refunded;
-${on(
-  j,
-  `    uint256 public frozenAt;
-    bool[2] public froze; // each side can stop the deal once: 0 is the payer, 1 is the payee
-    bool public closed;
-`,
-)}
-    event Approved(uint256 indexed step, uint256 toPayee, uint256 backToPayer, uint256 heldBack);
-    event Sent(address indexed to, uint256 amount);
-
-    constructor(address payer_, address payee_${v ? `, address[${V}] memory voters_` : own ? ', address approver_' : ''}${on(j, ', address judge_')}${eth ? '' : ', address token_'}${on(O, ', address forwarder_, address workflowOwner_')}) {
-        require(payer_ != address(0) && payee_ != address(0) && payer_ != payee_, "bad address");
-        payer = payer_;
-        payee = payee_;
-${
-  v
-    ? `        for (uint256 i = 0; i < ${V}; i++) {
-            require(voters_[i] != address(0) && voters_[i] != payee_, "bad voter");
-            for (uint256 k = 0; k < i; k++) require(voters_[k] != voters_[i], "same voter twice");
-        }
-        voters = voters_;`
-    : own
-      ? `        require(approver_ != address(0), "bad address");
-        approver = approver_;`
-      : '        approver = payer_;'
-}
-${on(
-  j,
-  `        require(judge_ != address(0) && judge_ != payer_ && judge_ != payee_, "bad judge");
-        judge = judge_;
-`,
-)}${
-    eth
-      ? ''
-      : `        require(token_.code.length > 0, "token is not a contract");
-        token = token_;
-`
-  }${on(
-    O,
-    `        require(forwarder_ != address(0) && workflowOwner_ != address(0), "bad address");
-        forwarder = forwarder_;
-        workflowOwner = workflowOwner_;
-`,
-  )}    }
-
+// Each clause adds its own lines in several places, so the contract is written in sections. Everything here is Solidity.
+export function projectContract(deal, parts) {
+  const { milestones, votes, late, hold, weather, cost, judge } = deal;
+  const { clean, money, sendFunction, fundFunction } = parts;
+  const hasReports = !!(weather || cost);
+  const deadlineMove = weather ? ' + extraDays * 1 days' : '';
+  const conditions = milestones.map(
+    ({ when, amount }, i) => `        if (i == ${i}) return "${clean(when)}"; // ${money(amount)}`,
+  );
+  const notStopped = `        require(!closed, "closed");
+        require(frozenAt == 0, "frozen");
+`;
+  return `${hasReports ? REPORT_INTERFACE.trimStart() + '\n' : ''}contract Project${hasReports ? ' is IReceiver' : ''} {
+${constantLines(deal, parts)}${addressLines(deal, parts)}
+${stateLines(deal, parts)}
+${constructorCode(deal, parts)}
     modifier live() {
         require(fundedAt != 0, "not funded");
-${on(
-  j,
-  `        require(!closed, "closed");
-        require(frozenAt == 0, "frozen");
-`,
-)}        _;
+${judge ? notStopped : ''}        _;
     }
 
     // The condition for each step, in the words of the deal. The contract can't check these. People do.
     function condition(uint256 i) external pure returns (string memory) {
-${d.milestones.map((s, i) => `        if (i == ${i}) return "${clean(s.when)}"; // ${$(s.amount)}`).join('\n')}
+${conditions.join('\n')}
         revert("no such step");
     }
 
-${fundHead.replace('fundedAt = block.timestamp;', 'fundedAt = block.timestamp;\n        left = TOTAL;')}
+${fundFunction.replace('fundedAt = block.timestamp;', 'fundedAt = block.timestamp;\n        left = TOTAL;')}
 
-${on(
-  l,
-  `    // How much a payment loses if it's approved now, in hundredths of a percent. A ${l?.every.unit} that has started counts.
+${late ? penaltyFunction(late, deadlineMove) : ''}${approveFunction(deal, deadlineMove)}${votes ? voterFunction(votes) : ''}${hold ? releaseHeldFunction(milestones.length) : ''}${cost ? COST_FUNCTIONS : ''}${hasReports ? reportFunction(deal) + REPORT_FUNCTIONS : ''}
+    // After the refund date the payer can take back whatever was never approved.
+    function refund() external live {
+        require(msg.sender == payer, "only payer");
+        require(block.timestamp >= fundedAt + REFUND_AFTER${deadlineMove}, "too early");
+        require(!refunded, "already refunded");
+        uint256 amount;
+        for (uint256 i = 0; i < ${milestones.length}; i++) if (!released[i]) amount += amounts[i]${cost ? ' + reserve(i)' : ''};
+        require(amount > 0, "nothing left");
+        refunded = true;
+        _owe(payer, amount);
+    }
+${judge ? JUDGE_FUNCTIONS : ''}
+    function _owe(address to, uint256 amount) private {
+        left -= amount;
+        owed[to] += amount;
+    }
+
+    // Each person takes their own money out. If one person's wallet refuses it, nobody else's payment gets stuck.
+    function withdraw() external {
+        uint256 amount = owed[msg.sender];
+        require(amount > 0, "nothing due");
+        owed[msg.sender] = 0;
+        _send(msg.sender, amount);
+    }
+${sendFunction}
+}
+`;
+}
+
+// Each line on its own row, with a line break after every one.
+const lines = (...rows) => rows.map(row => row + '\n').join('');
+
+function constantLines({ refundAfter, votes, late, hold, weather, cost, judge }, { total, money }) {
+  const constant = (name, value, note) => `    uint256 public constant ${name} = ${value};${note ? ` // ${note}` : ''}`;
+  const time = (name, duration) => constant(name, seconds(duration), `${sayDuration(duration)}, in seconds`);
+  const part = (name, value) => constant(name, value, `${sayPercent(value)}, in hundredths of a percent`);
+  const rows = [constant('TOTAL', total, money(total)), time('REFUND_AFTER', refundAfter)];
+  if (votes) rows.push(constant('VOTES_NEEDED', votes.need, `out of ${votes.who.length}`));
+  if (late)
+    rows.push(
+      time('LATE_AFTER', late.after),
+      constant('LATE_EVERY', seconds(late.every), `one ${late.every.unit}, in seconds`),
+      part('LATE_RATE', late.rate),
+      constant('LATE_MOST', late.max, sayPercent(late.max)),
+    );
+  if (hold) rows.push(part('HOLD_PART', hold.part), time('HOLD_TIME', hold.for));
+  if (judge) rows.push(constant('JUDGE_TIME', JUDGE_TIME, '30 days to answer, in seconds'));
+  if (weather) rows.push(constant('MOST_EXTRA_DAYS', weather.max));
+  if (cost)
+    rows.push(
+      constant('COST_LIMIT', cost.over, `${cost.thing} can rise ${sayPercent(cost.over)} before it counts`),
+      constant('COST_MOST', cost.max, `at most ${sayPercent(cost.max)} more on each payment`),
+    );
+  return lines(...rows);
+}
+
+function addressLines({ payer, payee, approver, votes, weather, cost, judge }, { clean, tokenAddress }) {
+  const address = (name, who) => `    address public immutable ${name}; // ${clean(who)}`;
+  const approvers = votes
+    ? `    address[${votes.who.length}] public voters; // ${votes.who.map(clean).join(', ')}`
+    : address('approver', approver);
+  const rows = [address('payer', payer), address('payee', payee), approvers];
+  if (judge) rows.push(address('judge', judge));
+  return lines(...rows) + (weather || cost ? REPORT_ADDRESSES : '') + (tokenAddress && lines(tokenAddress.slice(1)));
+}
+
+function stateLines({ milestones, votes, hold, weather, cost, judge }, { numberArray }) {
+  const count = milestones.length;
+  const rows = [
+    `    uint256[${count}] public amounts = ${numberArray(milestones.map(({ amount }) => amount))};`,
+    `    bool[${count}] public released;`,
+  ];
+  if (votes)
+    rows.push(
+      `    uint256[${count}] public votes;`,
+      '    mapping(uint256 => mapping(uint256 => bool)) public voted; // step, voter',
+    );
+  if (hold) rows.push(`    uint256[${count}] public heldPart;`, `    uint256[${count}] public heldUntil;`);
+  rows.push('    mapping(address => uint256) public owed; // ready to be taken out');
+  if (weather) rows.push('    uint256 public extraDays; // bad weather days so far');
+  if (cost) rows.push('    uint256 public costRise; // how far the price has risen, in hundredths of a percent');
+  rows.push(
+    '    uint256 public left; // still waiting on the deal',
+    '    uint256 public fundedAt;',
+    '    bool public refunded;',
+  );
+  if (judge)
+    rows.push(
+      '    uint256 public frozenAt;',
+      '    bool[2] public froze; // each side can stop the deal once: 0 is the payer, 1 is the payee',
+      '    bool public closed;',
+    );
+  rows.push(
+    '',
+    '    event Approved(uint256 indexed step, uint256 toPayee, uint256 backToPayer, uint256 heldBack);',
+    '    event Sent(address indexed to, uint256 amount);',
+  );
+  return lines(...rows);
+}
+
+function constructorCode({ payer, approver, votes, weather, cost, judge }, { isEth, tokenSetup }) {
+  const parameters = ['address payer_', 'address payee_'];
+  let setApprovers = '        approver = payer_;';
+  if (votes) {
+    const count = votes.who.length;
+    parameters.push(`address[${count}] memory voters_`);
+    setApprovers = `        for (uint256 i = 0; i < ${count}; i++) {
+            require(voters_[i] != address(0) && voters_[i] != payee_, "bad voter");
+            for (uint256 k = 0; k < i; k++) require(voters_[k] != voters_[i], "same voter twice");
+        }
+        voters = voters_;`;
+  } else if (approver !== payer) {
+    parameters.push('address approver_');
+    setApprovers = `        require(approver_ != address(0), "bad address");
+        approver = approver_;`;
+  }
+  if (judge) parameters.push('address judge_');
+  if (!isEth) parameters.push('address token_');
+  if (weather || cost) parameters.push('address forwarder_', 'address workflowOwner_');
+  const setJudge = `        require(judge_ != address(0) && judge_ != payer_ && judge_ != payee_, "bad judge");
+        judge = judge_;
+`;
+  return `    constructor(${parameters.join(', ')}) {
+        require(payer_ != address(0) && payee_ != address(0) && payer_ != payee_, "bad address");
+        payer = payer_;
+        payee = payee_;
+${setApprovers}
+${judge ? setJudge : ''}${isEth ? '' : tokenSetup.slice(1) + '\n'}${weather || cost ? REPORT_SETUP : ''}    }
+`;
+}
+
+const penaltyFunction = ({ every }, deadlineMove) =>
+  `    // How much a payment loses if it's approved now, in hundredths of a percent. A ${every.unit} that has started counts.
     function penalty() public view returns (uint256) {
         uint256 time = block.timestamp - fundedAt;
-        uint256 start = LATE_AFTER${more};
+        uint256 start = LATE_AFTER${deadlineMove};
         if (time <= start) return 0;
         uint256 loss = ((time - start + LATE_EVERY - 1) / LATE_EVERY) * LATE_RATE;
         return loss < LATE_MOST ? loss : LATE_MOST;
     }
 
-`,
-)}    function approve(uint256 i) external live {
-${
-  v
-    ? `        uint256 who = _voter(msg.sender);
-`
-    : `        require(msg.sender == approver, "only approver");
-`
-}        require(i < ${n}, "no such step");
-        require(!released[i], "already released");
-        require(block.timestamp < fundedAt + REFUND_AFTER${more}, "too late");
-${on(
-  v,
-  `        require(!voted[i][who], "already voted");
+`;
+
+function approveFunction({ milestones, votes, late, hold, cost }, deadlineMove) {
+  const checkSender = votes
+    ? '        uint256 who = _voter(msg.sender);'
+    : '        require(msg.sender == approver, "only approver");';
+  const countVote = `        require(!voted[i][who], "already voted");
         voted[i][who] = true;
         votes[i]++;
         if (votes[i] < VOTES_NEEDED) return;
-`,
-)}        released[i] = true;
-        uint256 amount = amounts[i];
-${on(
-  k,
-  `        uint256 spare = reserve(i);
+`;
+  const addExtra = `        uint256 spare = reserve(i);
         uint256 extra = (amount * extraPart()) / 10000;
         amount += extra;
-`,
-)}        uint256 cut = ${l ? '(amount * penalty()) / 10000' : '0'};
-        uint256 held = ${h ? '((amount - cut) * HOLD_PART) / 10000' : '0'};
-${on(
-  h,
-  `        heldPart[i] = held;
+`;
+  const holdBack = `        heldPart[i] = held;
         heldUntil[i] = block.timestamp + HOLD_TIME;
-`,
-)}        emit Approved(i, amount - cut - held, cut, held);
-${on(
-  l || k,
-  `        _owe(payer, cut${on(k, ' + spare - extra')});
-`,
-)}        _owe(payee, amount - cut - held);
+`;
+  const payBack = `        _owe(payer, cut${cost ? ' + spare - extra' : ''});\n`;
+  return `    function approve(uint256 i) external live {
+${checkSender}
+        require(i < ${milestones.length}, "no such step");
+        require(!released[i], "already released");
+        require(block.timestamp < fundedAt + REFUND_AFTER${deadlineMove}, "too late");
+${votes ? countVote : ''}        released[i] = true;
+        uint256 amount = amounts[i];
+${cost ? addExtra : ''}        uint256 cut = ${late ? '(amount * penalty()) / 10000' : '0'};
+        uint256 held = ${hold ? '((amount - cut) * HOLD_PART) / 10000' : '0'};
+${hold ? holdBack : ''}        emit Approved(i, amount - cut - held, cut, held);
+${late || cost ? payBack : ''}        _owe(payee, amount - cut - held);
     }
-${on(
-  v,
-  `
+`;
+}
+
+const voterFunction = ({ who }) => `
     function _voter(address a) private view returns (uint256) {
-        for (uint256 i = 0; i < ${V}; i++) if (voters[i] == a) return i;
+        for (uint256 i = 0; i < ${who.length}; i++) if (voters[i] == a) return i;
         revert("only approver");
     }
-`,
-)}${on(
-    h,
-    `
+`;
+
+const releaseHeldFunction = stepCount => `
     // Once the holdback time is up, anyone can release that part to the payee.
     function releaseHeld(uint256 i) external live {
-        require(i < ${n} && heldPart[i] > 0, "nothing due");
+        require(i < ${stepCount} && heldPart[i] > 0, "nothing due");
         require(block.timestamp >= heldUntil[i], "too early");
         uint256 amount = heldPart[i];
         heldPart[i] = 0;
         _owe(payee, amount);
     }
-`,
-  )}${on(
-    k,
-    `
+`;
+
+const COST_FUNCTIONS = `
     // Locked up with each payment in case the price rises. What isn't needed goes back.
     function reserve(uint256 i) public view returns (uint256) {
         return (amounts[i] * COST_MOST) / 10000;
@@ -533,58 +596,31 @@ ${on(
         uint256 part = costRise - COST_LIMIT;
         return part < COST_MOST ? part : COST_MOST;
     }
-`,
-  )}${on(
-    O,
-    `
-    // Facts from outside the blockchain.${on(w, ' Report 4 is the number of bad weather days so far.')}${on(k, ` Report 3 is how far ${k?.thing} has risen since the start.`)}
-    function onReport(bytes calldata metadata, bytes calldata report) external live {
-        _fromChainlink(metadata);
-        (uint256 what, int256 value) = abi.decode(report, (uint256, int256));
-${on(
-  w,
-  `        if (what == 4) {
+`;
+
+function reportFunction({ weather, cost }) {
+  const weatherNote = weather ? ' Report 4 is the number of bad weather days so far.' : '';
+  const costNote = cost ? ` Report 3 is how far ${cost.thing} has risen since the start.` : '';
+  const countDays = `        if (what == 4) {
             uint256 count = value > int256(MOST_EXTRA_DAYS) ? MOST_EXTRA_DAYS : uint256(value);
             require(value >= 0 && count >= extraDays, "the count can't go down");
             extraDays = count;
             return;
         }
-`,
-)}${
-      k
-        ? `        require(what == 3, "unknown report");
+`;
+  const setCost = `        require(what == 3, "unknown report");
         costRise = value > 0 ? uint256(value) : 0;
-`
-        : `        revert("unknown report");
-`
-    }    }
+`;
+  return `
+    // Facts from outside the blockchain.${weatherNote}${costNote}
+    function onReport(bytes calldata metadata, bytes calldata report) external live {
+        _fromChainlink(metadata);
+        (uint256 what, int256 value) = abi.decode(report, (uint256, int256));
+${weather ? countDays : ''}${cost ? setCost : '        revert("unknown report");\n'}    }
+`;
+}
 
-    // The metadata is the workflow's id (32 bytes), its name (10), then its owner (20).
-    function _fromChainlink(bytes calldata metadata) private view {
-        require(msg.sender == forwarder, "only Chainlink");
-        require(metadata.length >= 62 && address(bytes20(metadata[42:62])) == workflowOwner, "not our workflow");
-    }
-
-    // Chainlink's forwarder asks this before it delivers.
-    function supportsInterface(bytes4 id) external pure returns (bool) {
-        return id == type(IReceiver).interfaceId || id == 0x01ffc9a7;
-    }
-`,
-  )}
-    // After the refund date the payer can take back whatever was never approved.
-    function refund() external live {
-        require(msg.sender == payer, "only payer");
-        require(block.timestamp >= fundedAt + REFUND_AFTER${more}, "too early");
-        require(!refunded, "already refunded");
-        uint256 amount;
-        for (uint256 i = 0; i < ${n}; i++) if (!released[i]) amount += amounts[i]${on(k, ' + reserve(i)')};
-        require(amount > 0, "nothing left");
-        refunded = true;
-        _owe(payer, amount);
-    }
-${on(
-  j,
-  `
+const JUDGE_FUNCTIONS = `
     // Either side can stop everything, once, and call in the judge.
     function freeze() external live {
         require(msg.sender == payer || msg.sender == payee, "only the two sides");
@@ -612,21 +648,4 @@ ${on(
         require(block.timestamp >= frozenAt + JUDGE_TIME, "too early");
         frozenAt = 0;
     }
-`,
-)}
-    function _owe(address to, uint256 amount) private {
-        left -= amount;
-        owed[to] += amount;
-    }
-
-    // Each person takes their own money out. If one person's wallet refuses it, nobody else's payment gets stuck.
-    function withdraw() external {
-        uint256 amount = owed[msg.sender];
-        require(amount > 0, "nothing due");
-        owed[msg.sender] = 0;
-        _send(msg.sender, amount);
-    }
-${send}
-}
 `;
-}
