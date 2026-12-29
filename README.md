@@ -125,6 +125,7 @@ npm test
 |---|---|---|
 | `src/` | JavaScript | The checker, the simulator and the generator that writes the Solidity |
 | `contracts/` | Solidity | Five contracts it wrote, ready to read. A test fails if they stop matching the generator. |
+| `app.js`, `app/` | JavaScript | The page: the deal box, the chat, the term sheet, the game and the code view |
 | `chatbots/` | JavaScript | The 2019 to 2023 chatbots, the version switch and the comparison |
 | `energy/` | Solidity, JavaScript, Python | The AI-written agreement, seven fixed contracts, the Chainlink workflow, the same rules in JavaScript, the year model and the market data |
 | `worker/` | JavaScript | The chatbot endpoint |
