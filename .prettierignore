@@ -1,0 +1,7 @@
+node_modules
+energy/caiso.json
+energy/chainlink/power-price/fixtures
+evals/cases.jsonl
+package-lock.json
+*.html
+*.md

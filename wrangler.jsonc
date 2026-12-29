@@ -6,5 +6,5 @@
   "ai": { "binding": "AI" },
   "ratelimits": [{ "name": "CHAT_LIMIT", "namespace_id": "1002", "simple": { "limit": 15, "period": 60 } }],
   // To move to another domain, change this line.
-  "routes": [{ "pattern": "aiai.jameskaholau.com", "custom_domain": true }]
+  "routes": [{ "pattern": "aiai.jameskaholau.com", "custom_domain": true }],
 }

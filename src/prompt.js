@@ -1,17 +1,25 @@
 // What the AI is told, whether it's the free one here or your own ChatGPT or Claude.
 // Every line here is a deal the checker accepts. test/examples.test.js makes sure of it.
 export const FORMS = {
-  'Insurance that pays when a number crosses a line. Chainlink reports the number': 'The insurer covers me for $500. I pay $25 for it. Pay out if the flight delay is above 120 minutes. Cover ends after 7 days.',
-  'A delivery, with an optional temperature rule. Chainlink reports it': 'I pay Ana $10,000 when Chainlink reports the delivery. Each hour above 8 degrees takes off 5%, up to 50%. Refund me after 30 days.',
-  'Priced in dollars, paid in ETH at Chainlink’s price': 'Ben pays Ana $2,000 in ETH when the site is live. Ben approves. Ben leaves 2 ETH. Refund Ben after 60 days.',
-  'A loan against ETH': 'I borrow $1,000 from Ana and leave 1 ETH. I pay back $1,100 within 30 days. Ana can take the ETH if it’s worth less than $1,300.',
+  'Insurance that pays when a number crosses a line. Chainlink reports the number':
+    'The insurer covers me for $500. I pay $25 for it. Pay out if the flight delay is above 120 minutes. Cover ends after 7 days.',
+  'A delivery, with an optional temperature rule. Chainlink reports it':
+    'I pay Ana $10,000 when Chainlink reports the delivery. Each hour above 8 degrees takes off 5%, up to 50%. Refund me after 30 days.',
+  'Priced in dollars, paid in ETH at Chainlink’s price':
+    'Ben pays Ana $2,000 in ETH when the site is live. Ben approves. Ben leaves 2 ETH. Refund Ben after 60 days.',
+  'A loan against ETH':
+    'I borrow $1,000 from Ana and leave 1 ETH. I pay back $1,100 within 30 days. Ana can take the ETH if it’s worth less than $1,300.',
   'A swap pool (always ETH and dollars)': 'I open a pool with 10 ETH and $15,000. Each trade pays 0.3%.',
-  'Tickets or collectibles. The last two sentences are optional': 'I sell 730 tickets called River Fest for $41 each. I get 7% of every resale. Nobody can resell for more than $62.',
-  'A coin with a fixed supply. The middle sentence is an optional airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. Ben, Cara and Dev can each claim 5,000 within 30 days. Ana gets the rest.',
+  'Tickets or collectibles. The last two sentences are optional':
+    'I sell 730 tickets called River Fest for $41 each. I get 7% of every resale. Nobody can resell for more than $62.',
+  'A coin with a fixed supply. The middle sentence is an optional airdrop':
+    'Make 1,000,000 coins called Cow Coin with the symbol COW. Ben, Cara and Dev can each claim 5,000 within 30 days. Ana gets the rest.',
   'A coin with no airdrop': 'Make 1,000,000 coins called Cow Coin with the symbol COW. I get the coins.',
-  'A group fund that votes by money. The last sentence is optional': 'Ben, Cara and I pool our money. A payment passes when more than 50% of the money says yes within 7 days. Anyone can leave with their share.',
+  'A group fund that votes by money. The last sentence is optional':
+    'Ben, Cara and I pool our money. A payment passes when more than 50% of the money says yes within 7 days. Anyone can leave with their share.',
   'A wallet with one helper': 'My wallet can spend $80 a day. Bigger payments need Ben.',
-  'A wallet with a daily limit. The last sentence is optional': 'My wallet can spend $500 a day. Bigger payments need 2 of Ben, Cara and Dev. They can replace a lost key after 3 days.',
+  'A wallet with a daily limit. The last sentence is optional':
+    'My wallet can spend $500 a day. Bigger payments need 2 of Ben, Cara and Dev. They can replace a lost key after 3 days.',
 };
 export const SYSTEM = `You are aiAI, a chatbot that helps people write smart contracts by describing a deal in everyday words. A strict checker reads your output, so you must write the deal in one of the exact forms below.
 
@@ -30,7 +38,9 @@ Form 1 can also have any of these extra sentences at the end, each at most once:
 3. Vesting: "I vest $10,000 to Ana over 4 years with a 1 year cliff. I can cancel."
 4. Splits: "Split every payment 60% to Ana, 30% to Ben and 10% to Cy, in USDC." or "Split every payment equally between Ana, Ben and Cy, in ETH."
 5. Other kinds of contract. Copy the sentences exactly and change only names, numbers, the thing being measured and titles:
-${Object.entries(FORMS).map(([k, v]) => `- ${k}: "${v}"`).join('\n')}
+${Object.entries(FORMS)
+  .map(([k, v]) => `- ${k}: "${v}"`)
+  .join('\n')}
 
 RULES
 - The people in the forms (Ana, Ben, Cara, Dev, Kim, the venue, the band) and the numbers are only examples. Never copy one. Use the people they named, and "I" or "me" for the person talking. "Me, Ben and Cara" is "Ben, Cara and I". If they sell something themselves, write "I sell".
